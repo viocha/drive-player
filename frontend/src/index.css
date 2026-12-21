@@ -15,6 +15,35 @@ body {
   margin: 0;
 }
 
+/* 大封面预览存在期间，底层控件不参与命中测试；缩略图与列表滚动仍可交互。 */
+body:has([data-cover-preview-popup]) #root,
+body:has([data-cover-preview-popup]) #root :where(*) {
+  pointer-events: none;
+}
+
+body:has([data-cover-preview-popup]) #root :is([data-cover-preview-trigger], [data-slot="scroll-area-viewport"]) {
+  pointer-events: auto;
+}
+
+[data-cover-preview-popup][data-open] {
+  animation: none;
+}
+
+[data-cover-preview-popup][data-closed] {
+  animation: cover-preview-fade-out 150ms ease-out both;
+}
+
+@keyframes cover-preview-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-cover-preview-popup][data-closed] {
+    animation: none;
+  }
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: 'Geist Variable', sans-serif;
@@ -156,7 +185,7 @@ body {
   }
 
   .app-header {
-    @apply flex shrink-0 flex-row items-center justify-between gap-2 bg-background px-3 py-3 sm:h-16 sm:gap-4 sm:px-4 sm:py-0 md:px-6;
+    @apply flex shrink-0 flex-row items-center justify-between gap-2 bg-background px-3 py-1.5 sm:h-11 sm:gap-4 sm:px-4 sm:py-0 md:px-6;
   }
 
   .video-player-layout {

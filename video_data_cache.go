@@ -200,14 +200,14 @@ func (c *VideoDataCache) Clear() (VideoDataCacheStats, error) {
 	c.totalBytes = 0
 	files, err := os.ReadDir(c.dir)
 	if err != nil {
-		return VideoDataCacheStats{}, fmt.Errorf("读取视频数据缓存目录：%w", err)
+		return VideoDataCacheStats{}, fmt.Errorf("读取视频流缓存目录：%w", err)
 	}
 	for _, file := range files {
 		if file.IsDir() || !(strings.HasSuffix(file.Name(), ".bin") || strings.HasSuffix(file.Name(), ".json") || strings.HasSuffix(file.Name(), ".tmp")) {
 			continue
 		}
 		if err := os.Remove(filepath.Join(c.dir, file.Name())); err != nil && !os.IsNotExist(err) {
-			return VideoDataCacheStats{}, fmt.Errorf("清空视频数据缓存：%w", err)
+			return VideoDataCacheStats{}, fmt.Errorf("清空视频流缓存：%w", err)
 		}
 	}
 	return VideoDataCacheStats{}, nil

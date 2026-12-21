@@ -33,38 +33,3 @@ func TestCoverPreviewWidthPersistsAndRollsBack(t *testing.T) {
 		t.Fatal("保存失败应恢复设置")
 	}
 }
-
-func TestCoverPreviewDelayPersistsAndRollsBack(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	service, err := NewAppService()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = service.close() })
-	if service.GetState().CoverPreviewDelayMS != 0 {
-		t.Fatal("封面预览默认无延迟")
-	}
-	for _, delay := range []int{5000, 123, 0, 150} {
-		state, err := service.SetCoverPreviewDelay(delay)
-		if err != nil || state.CoverPreviewDelayMS != delay {
-			t.Fatalf("保存延迟失败：%v", err)
-		}
-	}
-	restarted, err := NewAppService()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = restarted.close() })
-	if restarted.GetState().CoverPreviewDelayMS != 150 {
-		t.Fatal("重启后应保留预览延迟")
-	}
-	for _, invalid := range []int{-1, 5001} {
-		if _, err := restarted.SetCoverPreviewDelay(invalid); err == nil {
-			t.Fatal("不应保存无效延迟")
-		}
-	}
-	restarted.configPath = t.TempDir()
-	if _, err := restarted.SetCoverPreviewDelay(0); err == nil || restarted.GetState().CoverPreviewDelayMS != 150 {
-		t.Fatal("保存失败应恢复延迟设置")
-	}
-}

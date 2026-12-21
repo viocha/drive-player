@@ -54,6 +54,10 @@ func main() {
 		},
 		BackgroundColour: application.NewRGB(248, 250, 252),
 		URL:              "/",
+		KeyBindings: map[string]func(application.Window){
+			"F12":          func(window application.Window) { window.OpenDevTools() },
+			"Ctrl+Shift+I": func(window application.Window) { window.OpenDevTools() },
+		},
 	})
 	unregisterBatteryEvents := registerPlatformBatteryEvents(app, mainWindow)
 	defer unregisterBatteryEvents()

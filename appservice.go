@@ -60,7 +60,6 @@ const (
 )
 
 type AppState struct {
-	CoverPreviewDelayMS                 int                  `json:"coverPreviewDelayMs"`
 	CoverPreviewWidth                   int                  `json:"coverPreviewWidth"`
 	TitleLines                          int                  `json:"titleLines"`
 	VideoDataMaxAgeMinutes              int                  `json:"videoDataMaxAgeMinutes"`
@@ -107,7 +106,6 @@ type FileEntry struct {
 }
 
 type diskConfig struct {
-	CoverPreviewDelayMS                 int             `json:"coverPreviewDelayMs"`
 	CoverPreviewWidth                   int             `json:"coverPreviewWidth"`
 	TitleLines                          int             `json:"titleLines"`
 	VideoDataMaxAgeMinutes              int             `json:"videoDataMaxAgeMinutes"`
@@ -168,9 +166,6 @@ func NewAppService() (*AppService, error) {
 	}
 	if !validCoverPreviewWidth(config.CoverPreviewWidth) {
 		config.CoverPreviewWidth = defaultCoverPreviewWidth
-	}
-	if config.CoverPreviewDelayMS < 0 || config.CoverPreviewDelayMS > 5000 {
-		config.CoverPreviewDelayMS = 0
 	}
 	if config.VideoDataMaxAgeMinutes < 1 || config.VideoDataMaxAgeMinutes > 10080 {
 		config.VideoDataMaxAgeMinutes = defaultVideoDataMaxAgeMinutes
@@ -319,7 +314,6 @@ func (s *AppService) GetState() AppState {
 		})
 	}
 	return AppState{
-		CoverPreviewDelayMS:                 s.config.CoverPreviewDelayMS,
 		CoverPreviewWidth:                   s.config.CoverPreviewWidth,
 		TitleLines:                          s.config.TitleLines,
 		VideoDataMaxAgeMinutes:              s.config.VideoDataMaxAgeMinutes,
@@ -555,7 +549,7 @@ func (s *AppService) SetVideoDataSettings(maxAgeMinutes, maxSizeMB int) (AppStat
 		return AppState{}, errors.New("视频数据保留时间必须在 1 到 10080 分钟之间")
 	}
 	if maxSizeMB < 0 || maxSizeMB > 10240 {
-		return AppState{}, errors.New("视频数据缓存上限必须在 0 到 10240 MB 之间")
+		return AppState{}, errors.New("视频流缓存上限必须在 0 到 10240 MB 之间")
 	}
 	s.mu.Lock()
 	previous := s.config

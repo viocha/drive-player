@@ -36,7 +36,7 @@ export function VideoDataCacheSettings({ maxAgeMinutes, maxSizeMB, onSave }: {
       toast.add({ title: "设置无效", description: "视频数据保留时间必须在 1 到 10080 分钟之间", type: "error" }); return;
     }
     if (!size.trim() || !Number.isInteger(megabytes) || megabytes < 0 || megabytes > 10240) {
-      toast.add({ title: "设置无效", description: "视频数据缓存上限必须在 0 到 10240 MB 之间", type: "error" }); return;
+      toast.add({ title: "设置无效", description: "视频流缓存上限必须在 0 到 10240 MB 之间", type: "error" }); return;
     }
     setSaving(true);
     try {
@@ -53,7 +53,7 @@ export function VideoDataCacheSettings({ maxAgeMinutes, maxSizeMB, onSave }: {
   };
   const usage = stats.totalBytes === 0 ? "0 B" : stats.totalBytes < 1024 * 1024 ? `${(stats.totalBytes / 1024).toFixed(1)} KB` : `${(stats.totalBytes / (1024 * 1024)).toFixed(1)} MB`;
   return <Card>
-    <CardHeader><CardTitle>视频数据缓存</CardTitle></CardHeader>
+    <CardHeader><CardTitle>视频流缓存</CardTitle></CardHeader>
     <CardContent className="flex flex-col gap-4">
       <form onSubmit={(event) => void save(event)} className="flex flex-col gap-4">
         <FieldGroup className="grid sm:grid-cols-2">

@@ -135,10 +135,6 @@ export function SaveVideoSnapshot(remotePath: string, modifiedAt: string, reques
     return $Call.ByID(2624699718, remotePath, modifiedAt, requestedPosition, position, dataURL);
 }
 
-export function SetCoverPreviewDelay(delayMS: number): $CancellablePromise<$models.AppState> {
-    return $Call.ByID(1119622722, delayMS);
-}
-
 export function SetCoverPreviewWidth(width: number): $CancellablePromise<$models.AppState> {
     return $Call.ByID(574839397, width);
 }

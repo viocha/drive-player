@@ -97,7 +97,7 @@ import { FullscreenHUD, type FullscreenHUDHandle } from "@/components/fullscreen
 import { VideoDataCacheSettings } from "@/components/video-data-cache-settings";
 import { TitleLinesSettings } from "@/components/title-lines-settings";
 import { TruncatedName } from "@/components/truncated-name";
-import { VideoCover } from "@/components/video-cover";
+import { VideoCover, VideoCoverPreview } from "@/components/video-cover";
 import { FileActionsMenu } from "@/components/file-actions-menu";
 import { FileActionDialog, type FileAction, type FileActionDialogHandle } from "@/components/file-action-dialog";
 import { captureVideoThumbnail, extractVideoSnapshots } from "@/lib/video-snapshots";
@@ -3024,7 +3024,7 @@ function App() {
 
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
         <div className="flex min-h-0 flex-1 flex-col">
-              <div className="shrink-0 border-b px-3 py-3 sm:px-6">
+              <div className="shrink-0 border-b px-3 py-1.5 sm:px-6">
                 <div className="flex min-w-0 items-center gap-2">
                   {!isMobile && (
                     <>
@@ -3111,12 +3111,13 @@ function App() {
                       <TableRow className="hover:bg-transparent">
                         <TableHead className="px-3 sm:px-4">名称</TableHead>
                         {directoryVideos.length > 0 && <TableHead className="px-3 sm:px-4">大小</TableHead>}
-                        {directoryVideos.length > 0 && <TableHead className="px-3 sm:px-4">视频信息</TableHead>}
+                        {directoryVideos.length > 0 && <TableHead className="px-3 sm:px-4">画质</TableHead>}
                         <TableHead className="px-3 sm:px-4">修改时间</TableHead>
                       </TableRow>
                     </TableHeader>
                   </Table>
                 )}
+                <VideoCoverPreview width={state.coverPreviewWidth} isMobile={isMobile}>
                 <ScrollArea viewportRef={directoryScrollViewportRef} className="min-h-0 flex-1">
                   <Table className="table-fixed">
                     <colgroup>
@@ -3152,7 +3153,7 @@ function App() {
                                 <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                                   {entry.isDirectory ? <div className="flex size-6 shrink-0 items-center justify-center">
                                       <Folder className="size-5" />
-                                  </div> : <VideoCover src={thumbnailDataURL} name={entry.name} refreshing={refreshingCover} previewWidth={isMobile ? 0 : state.coverPreviewWidth} previewDelayMS={state.coverPreviewDelayMs} />}
+                                  </div> : <VideoCover src={thumbnailDataURL} name={entry.name} refreshing={refreshingCover} previewWidth={state.coverPreviewWidth} isMobile={isMobile} canPreview={() => !openContextMenuPath.current} />}
                                   <div className="min-w-0 flex-1">
                                     <TruncatedName name={entry.name} lines={state.titleLines} className="font-medium" />
                                     {isMobile && !entry.isDirectory && (
@@ -3213,6 +3214,7 @@ function App() {
                     </TableBody>
                   </Table>
                 </ScrollArea>
+                </VideoCoverPreview>
                 {visibleEntries.length === 0 && (
                   <div className={cn(
                     "absolute inset-x-0 bottom-0 flex items-center justify-center text-muted-foreground",
@@ -3350,7 +3352,7 @@ function App() {
                 </CardContent>
               </Card>
 
-              <TitleLinesSettings value={state.titleLines} previewWidth={state.coverPreviewWidth} previewDelayMS={state.coverPreviewDelayMs} isMobile={isMobile} onSave={setState} />
+              <TitleLinesSettings value={state.titleLines} previewWidth={state.coverPreviewWidth} isMobile={isMobile} onSave={setState} />
 
               <Card>
                 <CardHeader>
@@ -3707,10 +3709,9 @@ function App() {
             : `video-dialog-content${isMobile ? " video-dialog-content--mobile" : ""} flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[90vh] sm:w-[95vw] sm:max-w-[95vw] sm:rounded-xl`}
         >
           <DialogHeader className="border-b px-3 py-3 sm:px-5 sm:py-4">
-            <DialogTitle className="truncate pr-8">{activeVideo?.name ?? "视频播放"}</DialogTitle>
-            <DialogDescription className="truncate font-mono text-xs">
-              {activeVideo?.path}
-            </DialogDescription>
+            <DialogTitle className="truncate pr-8">
+              <span title={activeVideo?.path}>{activeVideo?.name ?? "视频播放"}</span>
+            </DialogTitle>
           </DialogHeader>
           <div className="min-h-0 flex-1 bg-black">
             {activeVideo && (
