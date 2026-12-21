@@ -8,8 +8,7 @@
     --media-controls-gradient: linear-gradient(
       to top,
       color-mix(in oklab, var(--media-backdrop) 40%, transparent),
-      color-mix(in oklab, var(--media-backdrop) 20%, transparent),
-      color-mix(in oklab, var(--media-backdrop) 50%, transparent)
+      transparent
     );
     --media-caption-controls-y: calc(var(--media-spacing) * -16);
     --media-slider-preview-offset: calc(var(--media-spacing) * 9);
@@ -26,8 +25,7 @@
       --media-controls-gradient: linear-gradient(
         to top in oklab,
         oklch(from var(--media-backdrop) l c h / 0.4),
-        oklch(from var(--media-backdrop) l c h / 0.2),
-        oklch(from var(--media-backdrop) l c h / 0.5)
+        transparent
       );
     }
   }

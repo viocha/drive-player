@@ -23,7 +23,8 @@
       transition-duration: var(--media-duration-controls);
       transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
       position: absolute;
-      inset: 0;
+      inset: auto 0 0;
+      height: min(100%, calc(var(--media-control-size) + var(--media-spacing) * 10));
     }
 
     .video-controls-backdrop:not([data-visible]) {

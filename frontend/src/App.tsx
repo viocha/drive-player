@@ -3683,14 +3683,7 @@ function App() {
 
       <Dialog
         open={videoDialogOpen}
-        onOpenChange={(open, eventDetails) => {
-          if (
-            !open &&
-            (eventDetails.reason === "escape-key" || eventDetails.reason === "outside-press")
-          ) {
-            eventDetails.cancel();
-            return;
-          }
+        onOpenChange={(open) => {
           if (!open) closeVideo();
         }}
         onOpenChangeComplete={(open) => {
