@@ -14,9 +14,9 @@ export function FileActionsMenu({ entry, accountID, children, onOpenChange, onCl
   refreshingMetadata: boolean; refreshingCover: boolean;
 }) {
   const pendingAction = useRef<(() => void) | null>(null);
-  async function copyLink(credentials: boolean) {
+  async function copyLink() {
     try {
-      const link = await AppService.GetFileLink(accountID, entry.path, credentials);
+      const link = await AppService.GetFileLink(accountID, entry.path);
       await Clipboard.SetText(link);
       toast.add({ title: "已复制链接", type: "success" });
     } catch (error) {
@@ -33,8 +33,7 @@ export function FileActionsMenu({ entry, accountID, children, onOpenChange, onCl
     <ContextMenuTrigger render={children} />
     <ContextMenuContent>
       <ContextMenuGroup>
-        <ContextMenuItem onClick={() => void copyLink(false)}><Copy />复制链接</ContextMenuItem>
-        <ContextMenuItem onClick={() => void copyLink(true)}><Copy />复制链接（含凭据）</ContextMenuItem>
+        <ContextMenuItem onClick={() => void copyLink()}><Copy />复制链接</ContextMenuItem>
       </ContextMenuGroup>
       {onRefreshMetadata && <>
         <ContextMenuSeparator />

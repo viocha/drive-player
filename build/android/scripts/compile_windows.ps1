@@ -18,7 +18,7 @@ if ([string]::IsNullOrWhiteSpace($sdkRoot) -or -not (Test-Path $sdkRoot)) {
 
 $ndkRoot = $env:ANDROID_NDK_HOME
 if ([string]::IsNullOrWhiteSpace($ndkRoot)) {
-    $preferred = Join-Path $sdkRoot "ndk\26.3.11579264"
+    $preferred = Join-Path $sdkRoot "ndk\28.2.13676358"
     if (Test-Path $preferred) {
         $ndkRoot = $preferred
     } else {
@@ -28,7 +28,12 @@ if ([string]::IsNullOrWhiteSpace($ndkRoot)) {
     }
 }
 if ([string]::IsNullOrWhiteSpace($ndkRoot) -or -not (Test-Path $ndkRoot)) {
-    throw "Android NDK not found. Install NDK 26.3.11579264 or set ANDROID_NDK_HOME."
+    throw "Android NDK not found. Install NDK 28.2.13676358 or set ANDROID_NDK_HOME."
+}
+
+$ndkProperties = Get-Content -Raw (Join-Path $ndkRoot "source.properties")
+if ($ndkProperties -notmatch '(?m)^Pkg\.Revision\s*=\s*(\d+)' -or [int]$Matches[1] -lt 28) {
+    throw "Android NDK r28 or newer is required for 16 KB page alignment."
 }
 
 $toolchain = Join-Path $ndkRoot "toolchains\llvm\prebuilt\windows-x86_64"

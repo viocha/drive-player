@@ -45,23 +45,17 @@ func TestFileOperationsUseOneRequestAndSavedAccount(t *testing.T) {
 
 func TestFileLinksEncodeCredentialsAndPath(t *testing.T) {
 	service := &AppService{config: diskConfig{Accounts: []WebDAVAccount{{ID: "test", Endpoint: "https://example.com/dav", Username: "u@name", Password: "p:/?# 密码"}}}}
-	for _, credentials := range []bool{false, true} {
-		link, err := service.GetFileLink("test", "/目录/片段 #1.mp4", credentials)
-		if err != nil {
-			t.Fatal(err)
-		}
-		u, err := url.Parse(link)
-		if err != nil || u.Path != "/dav/目录/片段 #1.mp4" || u.Fragment != "" {
-			t.Fatalf("链接编码错误：%s", link)
-		}
-		if credentials {
-			password, ok := u.User.Password()
-			if !ok || u.User.Username() != "u@name" || password != "p:/?# 密码" {
-				t.Fatal("账号密码编码错误")
-			}
-		} else if u.User != nil {
-			t.Fatal("普通链接不能包含账号密码")
-		}
+	link, err := service.GetFileLink("test", "/目录/片段 #1.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Path != "/dav/目录/片段 #1.mp4" || u.Fragment != "" {
+		t.Fatalf("链接编码错误：%s", link)
+	}
+	password, ok := u.User.Password()
+	if !ok || u.User.Username() != "u@name" || password != "p:/?# 密码" {
+		t.Fatal("账号密码编码错误")
 	}
 }
 

@@ -1697,8 +1697,7 @@ function EmptyAccountView({
               type="submit"
               disabled={submitting || !name.trim() || !endpoint.trim()}
             >
-              {submitting && <LoaderCircle className="animate-spin" />}
-              添加并浏览
+              进入
             </Button>
           </CardFooter>
         </form>
@@ -1820,7 +1819,6 @@ function WebDAVAccountDialog({
               type="submit"
               disabled={submitting || !name.trim() || !endpoint.trim()}
             >
-              {submitting && <LoaderCircle className="animate-spin" />}
               保存
             </Button>
           </DialogFooter>
@@ -3139,9 +3137,7 @@ function App() {
                           const metadataContent = (
                             <span className="inline-flex min-w-0 max-w-full items-center gap-1.5" aria-busy={refreshingMetadata}>
                               <span className="min-w-0 truncate">{thumbnailResultReady ? formatVideoMediaMetadata(mediaMetadata) : "\u00a0"}</span>
-                              <span className="inline-flex size-4 shrink-0 items-center">
-                                {refreshingMetadata && <Spinner aria-label="正在刷新元信息" />}
-                              </span>
+                              {refreshingMetadata && <Spinner className="shrink-0" aria-label="正在刷新元信息" />}
                             </span>
                           );
                           const row = (
@@ -3160,8 +3156,8 @@ function App() {
                                   <div className="min-w-0 flex-1">
                                     <TruncatedName name={entry.name} lines={state.titleLines} className="font-medium" />
                                     {isMobile && !entry.isDirectory && (
-                                      <div className="mt-1 flex min-w-0 items-center justify-between gap-3 text-xs text-muted-foreground">
-                                        <span className="inline-flex min-w-0 max-w-full items-center gap-2.5">
+                                      <div className="mt-1 flex min-w-0 items-center gap-2.5 text-xs text-muted-foreground">
+                                        <span className="flex min-w-0 flex-1 items-center gap-2.5">
                                           <span className="shrink-0">{formatSize(entry.size)}</span>
                                           {(thumbnailResultReady || refreshingMetadata) && metadataContent}
                                         </span>
@@ -3269,7 +3265,7 @@ function App() {
         }}
       >
         <DialogContent
-          overlayClassName="bg-transparent supports-backdrop-filter:backdrop-blur-none sm:bg-black/10 sm:supports-backdrop-filter:backdrop-blur-xs"
+          overlayClassName="max-sm:hidden"
           className="settings-dialog-content flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[90vh] sm:w-[92vw] sm:max-w-4xl sm:rounded-xl"
         >
           <DialogHeader className="shrink-0 border-b px-4 py-4 sm:px-6">
@@ -3705,9 +3701,7 @@ function App() {
         }}
       >
         <DialogContent
-          overlayClassName={isMobile
-            ? "video-dialog-overlay--mobile"
-            : undefined}
+          overlayClassName={isAndroid ? "hidden" : "max-sm:hidden"}
           className={isAndroid
             ? "video-dialog-content video-dialog-content--mobile flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-none"
             : `video-dialog-content${isMobile ? " video-dialog-content--mobile" : ""} flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[90vh] sm:w-[95vw] sm:max-w-[95vw] sm:rounded-xl`}

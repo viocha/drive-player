@@ -41,8 +41,8 @@ export function GetBatteryPercent(): $CancellablePromise<number> {
     return $Call.ByID(2336122500);
 }
 
-export function GetFileLink(accountID: string, remotePath: string, credentials: boolean): $CancellablePromise<string> {
-    return $Call.ByID(1428424368, accountID, remotePath, credentials);
+export function GetFileLink(accountID: string, remotePath: string): $CancellablePromise<string> {
+    return $Call.ByID(1428424368, accountID, remotePath);
 }
 
 export function GetPlaybackProgress(remotePath: string): $CancellablePromise<$models.PlaybackProgressResult> {

@@ -24,7 +24,7 @@ func (s *AppService) fileAccount(id string) (WebDAVAccount, error) {
 	return s.config.Accounts[index], nil
 }
 
-func (s *AppService) GetFileLink(accountID, remotePath string, credentials bool) (string, error) {
+func (s *AppService) GetFileLink(accountID, remotePath string) (string, error) {
 	account, err := s.fileAccount(accountID)
 	if err != nil {
 		return "", err
@@ -34,7 +34,7 @@ func (s *AppService) GetFileLink(accountID, remotePath string, credentials bool)
 		return "", err
 	}
 	u.User = nil
-	if credentials && (account.Username != "" || account.Password != "") {
+	if account.Username != "" || account.Password != "" {
 		u.User = url.UserPassword(account.Username, account.Password)
 	}
 	return u.String(), nil

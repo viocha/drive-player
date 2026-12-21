@@ -57,7 +57,7 @@ export function FileActionDialog({ ref, action, initialEntries, isMobile, titleL
     }
   }
   return <Dialog open={open} onOpenChange={(value) => { if (!submitting.current) setOpen(value); }} onOpenChangeComplete={(value) => { if (!value) onClosed(); }}>
-    <DialogContent initialFocus={rename ? nameInputRef : undefined} showCloseButton={!busy} className={move ? cn("flex min-h-0 flex-col gap-0 overflow-hidden p-0", isMobile ? "top-0 left-0 h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none sm:max-w-none" : "h-[min(44rem,calc(100dvh-2rem))] sm:max-w-3xl") : "sm:max-w-xl"}>
+    <DialogContent initialFocus={rename ? nameInputRef : undefined} showCloseButton={!busy} overlayClassName={move && isMobile ? "hidden" : undefined} className={move ? cn("flex min-h-0 flex-col gap-0 overflow-hidden p-0", isMobile ? "top-0 left-0 h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none sm:max-w-none" : "h-[min(44rem,calc(100dvh-2rem))] sm:max-w-3xl") : "sm:max-w-xl"}>
       <form onSubmit={(event) => void submit(event)} className={move ? "flex min-h-0 min-w-0 flex-1 flex-col" : "flex min-w-0 flex-col gap-4"}>
         <DialogHeader className={move ? "px-4 py-3 pr-12" : undefined}>
           <DialogTitle className={move ? "flex min-w-0 items-center leading-6" : undefined}>{move ? <><span className="shrink-0">移动：</span><TruncatedName name={action.entry.name} className="min-w-0" /></> : title}</DialogTitle>
