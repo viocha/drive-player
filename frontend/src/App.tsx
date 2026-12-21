@@ -3281,8 +3281,8 @@ function App() {
         }}
       >
         <DialogContent
-          overlayClassName="max-sm:hidden"
-          className="settings-dialog-content flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[90vh] sm:w-[92vw] sm:max-w-4xl sm:rounded-xl"
+          fullscreen="small-screen"
+          className="flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden p-0 sm:h-[90vh] sm:w-[92vw] sm:max-w-4xl"
         >
           <DialogHeader className="shrink-0 border-b px-4 py-4 sm:px-6">
             <DialogTitle className="pr-8">设置</DialogTitle>
@@ -3710,10 +3710,10 @@ function App() {
         }}
       >
         <DialogContent
-          overlayClassName={isAndroid ? "hidden" : "max-sm:hidden"}
+          fullscreen={isAndroid ? true : "small-screen"}
           className={isAndroid
-            ? "video-dialog-content video-dialog-content--mobile flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-none"
-            : `video-dialog-content${isMobile ? " video-dialog-content--mobile" : ""} flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[90vh] sm:w-[95vw] sm:max-w-[95vw] sm:rounded-xl`}
+            ? "flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+            : "flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden p-0 sm:h-[90vh] sm:w-[95vw] sm:max-w-[95vw]"}
         >
           <DialogHeader className="border-b px-3 py-3 sm:px-5 sm:py-4">
             <DialogTitle className="truncate pr-8">

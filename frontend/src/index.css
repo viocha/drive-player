@@ -438,14 +438,3 @@ body:has([data-cover-preview-popup]) #root :is([data-cover-preview-trigger], [da
   height: 100%;
   background: rgb(255 255 255 / 90%);
 }
-@media (max-width: 639px) {
-  .settings-dialog-content {
-    box-shadow: none;
-  }
-}
-
-.video-dialog-content--mobile {
-  border: 0 !important;
-  box-shadow: none !important;
-  outline: 0 !important;
-}
