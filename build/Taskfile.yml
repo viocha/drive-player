@@ -14,11 +14,7 @@ tasks:
     internal: true
     run: once
     dir: frontend
-    sources:
-      - package.json
-      - bun.lock
-    generates:
-      - node_modules/**/*
+    # Bun 自身会快速检查锁文件和已安装依赖，避免 Task 递归扫描 node_modules。
     preconditions:
       - sh: bun --version
         msg: "未找到 bun"
@@ -32,7 +28,9 @@ tasks:
     deps:
       - task: go:mod:tidy
     sources:
-      - "**/*.go"
+      # 应用 Go 源码在项目根目录；避免递归扫描 node_modules 和 Gradle 构建产物。
+      - "*.go"
+      - build/android/main_android.go
       - go.mod
       - go.sum
     generates:

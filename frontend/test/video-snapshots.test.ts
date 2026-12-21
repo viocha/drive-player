@@ -10,7 +10,7 @@ mock.module("../src/lib/canvas-png", () => ({
 }));
 let keySourceFactory: (...args: any[]) => any;
 mock.module("../src/lib/video-keyframes", () => ({ createKeyframeSource: (...args: any[]) => keySourceFactory(...args) }));
-const { captureVideoThumbnail, extractVideoSnapshots } = await import("../src/lib/video-snapshots");
+const { captureVideoPreview, captureVideoThumbnail, extractVideoSnapshots } = await import("../src/lib/video-snapshots");
 
 let active = 0;
 let maximumActive = 0;
@@ -125,6 +125,80 @@ test("保存失败时终止任务，不触发解码回退", async () => {
   })).rejects.toThrow("保存失败");
   expect(videos).toHaveLength(2);
   expect(active).toBe(0);
+});
+
+test("缺失画质和封面时共用一个容器源，封面无需等待画质完成", async () => {
+  globalThis.VideoDecoder = class {} as typeof VideoDecoder;
+  const metadata = { width: 1920, height: 1080, frameRate: 24 };
+  const pending = Promise.withResolvers<typeof metadata>();
+  const coverReady = Promise.withResolvers<void>();
+  const results: unknown[] = [];
+  let sources = 0, disposes = 0, decoderReleases = 0;
+  keySourceFactory = () => {
+    sources++;
+    return {
+      dispose() { disposes++; },
+      releaseDecoder() { decoderReleases++; },
+      getMetadata: () => pending.promise,
+      getDuration: async () => 120,
+      read: async (position: number) => ({
+        draw: async (width: number) => {
+          expect([position, width]).toEqual([60, 320]);
+          return { width, height: 180, toDataURL: () => "shared-cover" };
+        },
+      }),
+    };
+  };
+  const job = captureVideoPreview("http://localhost/video.mp4", 1000, 50, new AbortController().signal, {
+    fallbackMetadata: async () => { throw new Error("不应回退 MediaInfo"); },
+    onMetadata: value => { results.push(value); },
+    onCover: value => { results.push(value); coverReady.resolve(); },
+  });
+  await coverReady.promise;
+  expect(results).toEqual(["shared-cover"]);
+  expect(disposes).toBe(0);
+  expect(decoderReleases).toBe(1);
+  pending.resolve(metadata);
+  await job;
+  expect(results).toEqual(["shared-cover", metadata]);
+  expect(sources).toBe(1);
+  expect(disposes).toBe(1);
+  expect(videos).toHaveLength(0);
+});
+
+test("共享容器的画质或封面失败时只回退对应项目", async () => {
+  globalThis.VideoDecoder = class {} as typeof VideoDecoder;
+  const metadata = { width: 1920, height: 1080, frameRate: 24 };
+  let fallbackCalls = 0, disposes = 0, decoderReleases = 0;
+  let failMetadata = true;
+  keySourceFactory = () => ({
+    dispose() { disposes++; },
+    releaseDecoder() { decoderReleases++; },
+    getMetadata: async () => { if (failMetadata) throw new Error("无法确定帧率"); return metadata; },
+    getDuration: async () => 120,
+    read: async () => {
+      if (!failMetadata) throw new Error("无法解码封面");
+      return { draw: async () => ({ width: 320, height: 180, toDataURL: () => "shared-cover" }) };
+    },
+  });
+  const results: Record<string, unknown> = {};
+  const run = () => captureVideoPreview("http://localhost/video.mp4", 1000, 50, new AbortController().signal, {
+    fallbackMetadata: async () => { fallbackCalls++; return metadata; },
+    onMetadata: value => { results.metadata = value; },
+    onCover: value => { results.cover = value; },
+  });
+  await run();
+  expect(results).toEqual({ metadata, cover: "shared-cover" });
+  expect(fallbackCalls).toBe(1);
+  expect(videos).toHaveLength(0);
+  failMetadata = false;
+  await run();
+  expect(results).toEqual({ metadata, cover: "webp:60" });
+  expect(fallbackCalls).toBe(1);
+  expect(videos).toHaveLength(1);
+  expect(active).toBe(0);
+  expect(disposes).toBe(2);
+  expect(decoderReleases).toBe(2);
 });
 
 test("封面仅预加载元数据，按指定比例截取且在结束时释放源", async () => {

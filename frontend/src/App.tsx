@@ -100,7 +100,7 @@ import { TruncatedName } from "@/components/truncated-name";
 import { VideoCover, VideoCoverPreview } from "@/components/video-cover";
 import { FileActionsMenu } from "@/components/file-actions-menu";
 import { FileActionDialog, type FileAction, type FileActionDialogHandle } from "@/components/file-action-dialog";
-import { captureVideoThumbnail, extractVideoSnapshots } from "@/lib/video-snapshots";
+import { captureVideoPreview, captureVideoThumbnail, extractVideoSnapshots } from "@/lib/video-snapshots";
 
 const { Player } = createPlayer({ features: driveVideoFeatures });
 
@@ -2059,35 +2059,23 @@ function App() {
     return scrollTop;
   }, []);
 
+  const saveGeneratedVideoMetadata = useCallback(async (entry: FileEntry, metadata: VideoMediaMetadata, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (!hasCompleteVideoMediaMetadata(metadata)) throw new Error("视频元信息不完整");
+    await withCancellableRequest(signal, () => AppService.SaveVideoMetadata(
+      entry.path, entry.modifiedAt, metadata.width, metadata.height, metadata.frameRate,
+    ));
+    signal.throwIfAborted();
+    return metadata;
+  }, []);
+
   const generateAndCacheVideoMetadata = useCallback(async (entry: FileEntry, signal: AbortSignal) => {
     return withTimeout(signal, 10_000, async signal => {
       const playbackURL = await withCancellableRequest(signal, () => AppService.GetPlaybackURL(entry.path, entry.modifiedAt, entry.size));
-      signal.throwIfAborted();
-
-      const analyzedMetadata = await analyzeVideoMetadata(playbackURL, entry.size, signal);
-      signal.throwIfAborted();
-
-      const mediaMetadata: VideoMediaMetadata = {
-        width: analyzedMetadata.width,
-        height: analyzedMetadata.height,
-        frameRate: analyzedMetadata.frameRate,
-      };
-      if (!hasCompleteVideoMediaMetadata(mediaMetadata)) {
-        throw new Error("视频元信息不完整");
-      }
-
-      await withCancellableRequest(signal, () => AppService.SaveVideoMetadata(
-        entry.path,
-        entry.modifiedAt,
-        mediaMetadata.width,
-        mediaMetadata.height,
-        mediaMetadata.frameRate,
-      ));
-      signal.throwIfAborted();
-
-      return mediaMetadata;
+      const metadata = await analyzeVideoMetadata(playbackURL, entry.size, signal);
+      return saveGeneratedVideoMetadata(entry, metadata, signal);
     });
-  }, []);
+  }, [saveGeneratedVideoMetadata]);
 
   const generateAndCacheVideoCover = useCallback(async (entry: FileEntry, signal: AbortSignal) => {
     return withTimeout(signal, 10_000, async signal => {
@@ -2124,6 +2112,31 @@ function App() {
       },
       generateMetadata: generateAndCacheVideoMetadata,
       generateCover: generateAndCacheVideoCover,
+      concurrency: 2,
+      prioritize: entries => {
+        const viewport = directoryScrollViewportRef.current;
+        if (!viewport) return entries;
+        const bounds = viewport.getBoundingClientRect();
+        const visiblePaths = new Set<string>();
+        for (const row of viewport.querySelectorAll<HTMLElement>("[data-preview-path]")) {
+          const rect = row.getBoundingClientRect();
+          if (rect.top >= bounds.bottom) break;
+          if (rect.bottom > bounds.top && row.dataset.previewPath) visiblePaths.add(row.dataset.previewPath);
+        }
+        return [...entries.filter(entry => visiblePaths.has(entry.path)), ...entries.filter(entry => !visiblePaths.has(entry.path))];
+      },
+      generateBoth: async (entry, signal, onMetadata, onCover) => {
+        const playbackURL = await withCancellableRequest(signal, () => AppService.GetPlaybackURL(entry.path, entry.modifiedAt, entry.size));
+        await captureVideoPreview(playbackURL, entry.size, state?.videoMetadataThumbnailOffsetPercent ?? 50, signal, {
+          fallbackMetadata: () => analyzeVideoMetadata(playbackURL, entry.size, signal),
+          onMetadata: async metadata => onMetadata(await saveGeneratedVideoMetadata(entry, metadata, signal)),
+          onCover: async cover => {
+            await withCancellableRequest(signal, () => AppService.SaveVideoCover(entry.path, entry.modifiedAt, cover));
+            signal.throwIfAborted();
+            onCover(cover);
+          },
+        });
+      },
       onMetadata: (entry, metadata) => {
         if (current()) setVideoMetadataByPath((value) => ({ ...value, [entry.path]: metadata }));
       },
@@ -2131,7 +2144,7 @@ function App() {
         if (current()) setThumbnailImages((value) => ({ ...value, [entry.path]: cover }));
       },
     }).catch(() => { /* 缓存读取失败不影响目录浏览，切换目录会重新读取。 */ });
-  }, [generateAndCacheVideoMetadata, generateAndCacheVideoCover]);
+  }, [generateAndCacheVideoMetadata, generateAndCacheVideoCover, isMobile, saveGeneratedVideoMetadata, state?.videoMetadataThumbnailOffsetPercent]);
 
   const refreshVideoMetadata = useCallback(async (entry: FileEntry) => {
     if (!isVideo(entry) || refreshingVideoMetadataPaths.has(entry.path)) return;
@@ -3144,6 +3157,7 @@ function App() {
                           const row = (
                             <TableRow
                               className="cursor-pointer active:bg-muted/70 data-pressed:bg-muted/70"
+                              data-preview-path={entry.path}
                               onClick={() => {
                                 if (openContextMenuPath.current === entry.path) return;
                                 void openEntry(entry);

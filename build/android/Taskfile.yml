@@ -24,8 +24,8 @@ tasks:
       - task: common:build:frontend
         vars:
           # TypeScript 绑定与平台无关。从 Windows 主机使用 Android 构建标签
-          # 生成绑定，会导致 Wails beta.8 的包加载器同时扫描两种 GOOS 实现，
-          # 并产生虚假的冲突。绑定生成沿用主机平台；只有下面构建原生共享库时
+          # 生成绑定可能导致包加载器同时扫描两种 GOOS 实现，
+          # 并产生冲突。绑定生成沿用主机平台；只有下面构建原生共享库时
           # 才需要 Android 标签。
           BUILD_FLAGS: ''
           PRODUCTION:

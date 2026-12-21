@@ -1,4 +1,5 @@
 import { encodeCanvasPNG } from "./canvas-png";
+import type { VideoMediaMetadata } from "./video-metadata";
 import { waitForPlaybackAvailability, withPlaybackPriority } from "./playback-priority";
 const THUMBNAIL_MAX_WIDTH = 320;
 function captureNativeThumbnail(src: string, offsetPercent: number, signal: AbortSignal) {
@@ -247,6 +248,54 @@ function frameTimeout(signal: AbortSignal) {
   return { signal: AbortSignal.any([signal, controller.signal]), clear: () => clearTimeout(timer) };
 }
 
+async function captureKeyframeThumbnail(source: KeyframeSource, offsetPercent: number, signal: AbortSignal) {
+  const duration = await source.getDuration();
+  if (!duration || !Number.isFinite(duration)) throw new Error("容器缺少视频时长");
+  const frame = await source.read(duration * Math.max(0, Math.min(100, offsetPercent)) / 100);
+  const canvas = await frame.draw(THUMBNAIL_MAX_WIDTH);
+  signal.throwIfAborted();
+  return { dataUrl: canvas.toDataURL("image/webp", 0.72), width: canvas.width, height: canvas.height };
+}
+
+// 共用 MP4 容器、轨道和区间读取缓存，两项结果独立完成与回退。
+export async function captureVideoPreview(src: string, fileSize: number, offsetPercent: number, signal: AbortSignal, handlers: {
+  fallbackMetadata: () => Promise<VideoMediaMetadata>;
+  onMetadata: (metadata: VideoMediaMetadata) => void | Promise<void>;
+  onCover: (cover: string) => void | Promise<void>;
+}) {
+  signal.throwIfAborted();
+  let source: KeyframeSource | undefined;
+  try {
+    if (canReadKeyframes(src, fileSize)) {
+      try {
+        const { createKeyframeSource } = await import("./video-keyframes");
+        signal.throwIfAborted();
+        source = await createKeyframeSource(src, fileSize, signal);
+      } catch { signal.throwIfAborted(); }
+    }
+    const metadata = async () => {
+      if (source) {
+        try { return await source.getMetadata(); }
+        catch { signal.throwIfAborted(); }
+      }
+      return handlers.fallbackMetadata();
+    };
+    const cover = async () => {
+      if (source) {
+        try { return await captureKeyframeThumbnail(source, offsetPercent, signal); }
+        catch { signal.throwIfAborted(); }
+        finally { source.releaseDecoder(); }
+      }
+      return captureNativeThumbnail(src, offsetPercent, signal);
+    };
+    await Promise.allSettled([
+      metadata().then(result => { signal.throwIfAborted(); return handlers.onMetadata(result); }),
+      cover().then(result => { signal.throwIfAborted(); return handlers.onCover(result.dataUrl); }),
+    ]);
+    signal.throwIfAborted();
+  } finally { source?.dispose(); }
+}
+
 export async function captureVideoThumbnail(src: string, offsetPercent: number, signal: AbortSignal, fileSize = 0) {
   signal.throwIfAborted();
   if (!canReadKeyframes(src, fileSize)) return captureNativeThumbnail(src, offsetPercent, signal);
@@ -255,12 +304,7 @@ export async function captureVideoThumbnail(src: string, offsetPercent: number, 
   try {
     const { createKeyframeSource } = await import("./video-keyframes");
     source = await createKeyframeSource(src, fileSize, timeout.signal);
-    const duration = await source.getDuration();
-    if (!duration || !Number.isFinite(duration)) throw new Error("容器缺少视频时长");
-    const frame = await source.read(duration * Math.max(0, Math.min(100, offsetPercent)) / 100);
-    const canvas = await frame.draw(THUMBNAIL_MAX_WIDTH);
-    timeout.signal.throwIfAborted();
-    return { dataUrl: canvas.toDataURL("image/webp", 0.72), width: canvas.width, height: canvas.height };
+    return await captureKeyframeThumbnail(source, offsetPercent, timeout.signal);
   } catch (error) {
     signal.throwIfAborted();
     if (timeout.signal.aborted) throw timeout.signal.reason;

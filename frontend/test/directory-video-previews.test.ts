@@ -58,6 +58,40 @@ test("失败任务结束后处理后续缺失项，同时只生成一个视频",
   expect(shown).toEqual([entries[2].path]);
 });
 
+test("最多两个视频同时提取，可见项优先且慢任务不阻塞其他项", async () => {
+  const cached = previews().map(item => ({ ...item, metadata: { ...metadata, found: false }, cover: "" }));
+  const slow = Promise.withResolvers<void>();
+  const otherDone = Promise.withResolvers<void>();
+  const started: string[] = [], shown: string[] = [];
+  let active = 0, peak = 0;
+  const job = loadDirectoryVideoPreviews(entries, new AbortController().signal, {
+    loadCached: async () => cached, onCached: () => {},
+    concurrency: 2,
+    prioritize: items => [items[3], items[4], ...items.slice(0, 3)],
+    generateMetadata: async () => { throw new Error("不应单独提取画质"); },
+    generateCover: async () => { throw new Error("不应单独提取封面"); },
+    generateBoth: async (entry, _signal, onMetadata, onCover) => {
+      active++; peak = Math.max(peak, active);
+      started.push(entry.path);
+      try {
+        onMetadata(metadata);
+        if (entry === entries[3]) await slow.promise;
+        onCover("cover");
+        if (entry === entries[2]) otherDone.resolve();
+      } finally { active--; }
+    },
+    onMetadata: () => {}, onCover: entry => shown.push(entry.path),
+  });
+  await otherDone.promise;
+  expect(started).toEqual([entries[3].path, entries[4].path, entries[0].path, entries[1].path, entries[2].path]);
+  expect(shown).toEqual([entries[4].path, entries[0].path, entries[1].path, entries[2].path]);
+  expect(peak).toBe(2);
+  slow.resolve();
+  await job;
+  expect(active).toBe(0);
+  expect(shown).toHaveLength(5);
+});
+
 test("目录切换后丢弃缓存读取结果，不启动补图", async () => {
   const controller = new AbortController();
   const cache = Promise.withResolvers<CachedVideoPreview[]>();
