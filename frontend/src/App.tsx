@@ -1,4 +1,4 @@
-import { FormEvent, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPlayer } from "@videojs/react";
 import { Video } from "@videojs/react/video";
 import {
@@ -574,6 +574,7 @@ function VideoPlayer({
   isAndroid,
   isMobile,
   mobileLongPressRate,
+  defaultMuted,
   titleLines,
   fullscreenHUDEnabled,
   fullscreenHUDSideOffsetPX,
@@ -589,6 +590,7 @@ function VideoPlayer({
   isAndroid: boolean;
   isMobile: boolean;
   mobileLongPressRate: number;
+  defaultMuted: boolean;
   titleLines: number;
   fullscreenHUDEnabled: boolean;
   fullscreenHUDSideOffsetPX: number;
@@ -656,6 +658,8 @@ function VideoPlayer({
     const video = videoRef.current;
     if (!video) return;
 
+    video.muted = defaultMuted;
+
     // `autoPlay` alone lets the browser defer the actual play request until it
     // decides the media is ready enough. Issue the play request as soon as the
     // element is mounted so Video.js enters its playing state immediately while
@@ -664,7 +668,7 @@ function VideoPlayer({
       // Keep the native autoplay attribute as the fallback if the runtime
       // temporarily rejects an explicit request (for example autoplay policy).
     });
-  }, [src]);
+  }, [src, defaultMuted]);
 
   useEffect(() => {
     endedRef.current = false;
@@ -1406,6 +1410,7 @@ function VideoPlayer({
             tabIndex={-1}
             onFocus={(event) => event.currentTarget.blur()}
             playsInline
+            muted={defaultMuted}
             autoPlay
             onLoadedMetadata={(event) => {
               const video = event.currentTarget;
@@ -1828,6 +1833,18 @@ function WebDAVAccountDialog({
   );
 }
 
+type SettingsTab = "accounts" | "display" | "playback" | "storage";
+
+function SettingsTabPanel({ value, children }: { value: SettingsTab; children: ReactNode }) {
+  return (
+    <TabsContent value={value} keepMounted className="flex min-h-0 overflow-hidden">
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="grid w-full gap-3 p-3 sm:gap-4 sm:p-6 sm:pt-4">{children}</div>
+      </ScrollArea>
+    </TabsContent>
+  );
+}
+
 function App() {
   const userAgent = navigator.userAgent;
   const isAndroid = System.IsAndroid() || /Android/i.test(userAgent);
@@ -1858,6 +1875,7 @@ function App() {
   const [canGoBack, setCanGoBack] = useState(false);
   const [canGoForward, setCanGoForward] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("accounts");
   const [accountDialogOpen, setAccountDialogOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<WebDAVAccountState | null>(null);
   const [testingAccountIDs, setTestingAccountIDs] = useState<Set<string>>(() => new Set());
@@ -1894,6 +1912,7 @@ function App() {
   const [fullscreenHUDEnabledInput, setFullscreenHUDEnabledInput] = useState(false);
   const [fullscreenHUDSideOffsetInput, setFullscreenHUDSideOffsetInput] = useState("0");
   const [fullscreenHUDToggleSaving, setFullscreenHUDToggleSaving] = useState(false);
+  const [defaultMutedSaving, setDefaultMutedSaving] = useState(false);
   const directoryRequestId = useRef(0);
   const openContextMenuPath = useRef("");
   const directoryRequest = useRef<ReturnType<typeof AppService.ListDirectory> | null>(null);
@@ -2853,6 +2872,19 @@ function App() {
     }
   };
 
+  const saveDefaultMuted = async (muted: boolean) => {
+    if (!state || defaultMutedSaving || muted === state.defaultMuted) return;
+    setDefaultMutedSaving(true);
+    try {
+      const nextState = await AppService.SetDefaultMuted(muted);
+      setState(nextState);
+    } catch (err) {
+      toast.add({ title: "保存失败", description: errorMessage(err), type: "error" });
+    } finally {
+      setDefaultMutedSaving(false);
+    }
+  };
+
   const saveMobileLongPressRate = async () => {
     if (!state) return;
     const rate = Number.parseFloat(mobileLongPressRateInput);
@@ -3284,11 +3316,19 @@ function App() {
           fullscreen="small-screen"
           className="flex h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden p-0 sm:h-[90vh] sm:w-[92vw] sm:max-w-4xl"
         >
-          <DialogHeader className="shrink-0 border-b px-4 py-4 sm:px-6">
+          <DialogHeader className="shrink-0 border-b px-4 py-3 sm:px-6">
             <DialogTitle className="pr-8">设置</DialogTitle>
           </DialogHeader>
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="mx-auto grid w-full max-w-3xl gap-3 p-3 sm:gap-4 sm:p-6">
+          <Tabs value={settingsTab} onValueChange={(value) => setSettingsTab(value as SettingsTab)} className="min-h-0 flex-1 gap-0 overflow-hidden">
+            <div className="w-full shrink-0 px-3 pt-3 sm:px-6 sm:pt-4">
+              <TabsList className="grid w-full grid-cols-4">
+                <TabsTrigger value="accounts">网盘</TabsTrigger>
+                <TabsTrigger value="display">显示</TabsTrigger>
+                <TabsTrigger value="playback">播放</TabsTrigger>
+                <TabsTrigger value="storage">存储</TabsTrigger>
+              </TabsList>
+            </div>
+            <SettingsTabPanel value="accounts">
               <Card>
                 <CardHeader>
                   <div className="flex items-center justify-between gap-3 sm:gap-4">
@@ -3306,68 +3346,122 @@ function App() {
                 </CardHeader>
                 <CardContent>
                   <div className="divide-y rounded-lg border">
-                  {accounts.map((account) => {
-                    const stats = providerBrowseStats[account.id] ?? {
-                      directoryCache: { count: 0, totalEntries: 0, totalBytes: 0 },
-                      scrollPositions: 0,
-                      backHistory: 0,
-                      forwardHistory: 0,
-                    };
-                    return (
-                      <div key={account.id} className="flex flex-col gap-3 p-3 sm:p-4">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex min-w-0 flex-col gap-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <TruncatedName name={account.name} className="font-medium" />
-                              {account.id === state.activeAccountId && <Badge variant="secondary">当前</Badge>}
-                            </div>
-                            <div className="truncate text-xs text-muted-foreground" title={account.endpoint}>{account.endpoint}</div>
+                    {accounts.map((account) => (
+                      <div key={account.id} className="flex items-center justify-between gap-3 p-3 sm:p-4">
+                        <div className="flex min-w-0 flex-col gap-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <TruncatedName name={account.name} className="font-medium" />
+                            {account.id === state.activeAccountId && <Badge variant="secondary">当前</Badge>}
                           </div>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              onClick={() => void testWebDAVAccount(account)}
-                              disabled={testingAccountIDs.has(account.id)}
-                              aria-busy={testingAccountIDs.has(account.id)}
-                              aria-label="测试连接"
-                              title="测试连接"
-                            >
-                              {testingAccountIDs.has(account.id) ? <Spinner aria-label="正在测试连接" /> : <Activity />}
-                            </Button>
-                            <AccountActionsMenu onEdit={() => {
-                                setEditingAccount(account);
-                                setAccountDialogOpen(true);
-                              }} onDelete={() => {
-                                setAccountPendingDelete(account);
-                                setDeleteDialogOpen(true);
-                              }} />
-                          </div>
+                          <div className="truncate text-xs text-muted-foreground" title={account.endpoint}>{account.endpoint}</div>
                         </div>
-                        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                          <Badge variant="outline">
-                            文件列表 {stats.directoryCache.totalBytes === 0 ? "0 B" : formatSize(stats.directoryCache.totalBytes)} / {directoryCacheSettings.maxSizeMB} MB
-                          </Badge>
+                        <div className="flex shrink-0 items-center gap-2">
                           <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => clearDirectoryCache(account.id)}
-                            disabled={stats.directoryCache.count === 0}
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={() => void testWebDAVAccount(account)}
+                            disabled={testingAccountIDs.has(account.id)}
+                            aria-busy={testingAccountIDs.has(account.id)}
+                            aria-label="测试连接"
+                            title="测试连接"
                           >
-                            <Trash2 />
-                            清空
+                            {testingAccountIDs.has(account.id) ? <Spinner aria-label="正在测试连接" /> : <Activity />}
                           </Button>
+                          <AccountActionsMenu onEdit={() => {
+                              setEditingAccount(account);
+                              setAccountDialogOpen(true);
+                            }} onDelete={() => {
+                              setAccountPendingDelete(account);
+                              setDeleteDialogOpen(true);
+                            }} />
                         </div>
                       </div>
-                    );
-                  })}
-                  {accounts.length === 0 && <Empty><EmptyDescription>暂无账户</EmptyDescription></Empty>}
+                    ))}
+                    {accounts.length === 0 && <Empty><EmptyDescription>暂无账户</EmptyDescription></Empty>}
                   </div>
                 </CardContent>
               </Card>
 
+            </SettingsTabPanel>
+            <SettingsTabPanel value="display">
               <TitleLinesSettings value={state.titleLines} previewWidth={state.coverPreviewWidth} isMobile={isMobile} onSave={setState} />
+            </SettingsTabPanel>
 
+            <SettingsTabPanel value="playback">
+              <Card>
+                <CardHeader>
+                  <CardTitle>播放</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex w-full items-center">
+                    <Label htmlFor="default-muted" className="flex-1 cursor-pointer self-stretch pr-4">默认静音</Label>
+                    <Switch
+                      id="default-muted"
+                      checked={state.defaultMuted}
+                      disabled={defaultMutedSaving}
+                      onCheckedChange={(checked) => void saveDefaultMuted(checked)}
+                    />
+                  </div>
+                  <Separator />
+                  <div className="grid max-w-xs gap-2">
+                    <Label htmlFor="mobile-long-press-rate">长按倍速</Label>
+                    <Input
+                      id="mobile-long-press-rate"
+                      type="number"
+                      min={1}
+                      max={8}
+                      step={0.25}
+                      value={mobileLongPressRateInput}
+                      onChange={(event) => setMobileLongPressRateInput(event.target.value)}
+                    />
+                  </div>
+                  <Button
+                    onClick={() => void saveMobileLongPressRate()}
+                    disabled={!mobileLongPressRateChanged}
+                  >
+                    保存
+                  </Button>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>全屏信息</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex w-full items-center">
+                    <Label htmlFor="fullscreen-hud-enabled" className="flex-1 cursor-pointer self-stretch pr-4">显示顶部信息</Label>
+                    <Switch
+                      id="fullscreen-hud-enabled"
+                      checked={fullscreenHUDEnabledInput}
+                      className="data-disabled:cursor-pointer"
+                      disabled={fullscreenHUDToggleSaving}
+                      onCheckedChange={(checked) => void setFullscreenHUDEnabled(checked)}
+                    />
+                  </div>
+                  <Separator />
+                  <div className="grid max-w-xs gap-2">
+                    <Label htmlFor="fullscreen-hud-side-offset">左右偏移（px）</Label>
+                    <Input
+                      id="fullscreen-hud-side-offset"
+                      type="number"
+                      min={0}
+                      max={200}
+                      value={fullscreenHUDSideOffsetInput}
+                      onChange={(event) => setFullscreenHUDSideOffsetInput(event.target.value)}
+                    />
+                  </div>
+                  <Button
+                    onClick={() => void saveFullscreenHUDSettings()}
+                    disabled={!fullscreenHUDSettingsChanged}
+                  >
+                    保存
+                  </Button>
+                </CardContent>
+              </Card>
+
+            </SettingsTabPanel>
+            <SettingsTabPanel value="storage">
               <Card>
                 <CardHeader>
                   <CardTitle>浏览缓存</CardTitle>
@@ -3403,6 +3497,30 @@ function App() {
                   >
                     保存
                   </Button>
+                  <Separator />
+                  <div className="space-y-2">
+                    <div className="text-sm font-medium">文件列表缓存</div>
+                    <div className="divide-y rounded-lg border">
+                      {accounts.map((account) => {
+                        const stats = providerBrowseStats[account.id]?.directoryCache;
+                        return (
+                          <div key={account.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3 sm:p-4">
+                            <TruncatedName name={account.name} className="min-w-20 flex-1 font-medium" />
+                            <div className="flex shrink-0 items-center gap-2">
+                              <Badge variant="outline">
+                                {stats?.totalBytes ? formatSize(stats.totalBytes) : "0 B"} / {directoryCacheSettings.maxSizeMB} MB
+                              </Badge>
+                              <Button variant="outline" size="sm" onClick={() => clearDirectoryCache(account.id)} disabled={!stats?.count} aria-label={`清空 ${account.name} 的文件列表缓存`}>
+                                <Trash2 />
+                                清空
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {accounts.length === 0 && <Empty><EmptyDescription>暂无账户</EmptyDescription></Empty>}
+                    </div>
+                  </div>
                   <Separator />
                   <div className="flex flex-wrap gap-2 text-sm">
                     <Badge variant="outline">
@@ -3602,68 +3720,6 @@ function App() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle>长按倍速</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="grid max-w-xs gap-2">
-                    <Label htmlFor="mobile-long-press-rate">长按倍速</Label>
-                    <Input
-                      id="mobile-long-press-rate"
-                      type="number"
-                      min={1}
-                      max={8}
-                      step={0.25}
-                      value={mobileLongPressRateInput}
-                      onChange={(event) => setMobileLongPressRateInput(event.target.value)}
-                    />
-                  </div>
-                  <Button
-                    onClick={() => void saveMobileLongPressRate()}
-                    disabled={!mobileLongPressRateChanged}
-                  >
-                    保存
-                  </Button>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>全屏信息</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="flex w-full items-center justify-between gap-4">
-                    <Label htmlFor="fullscreen-hud-enabled">显示顶部信息</Label>
-                    <Switch
-                      id="fullscreen-hud-enabled"
-                      checked={fullscreenHUDEnabledInput}
-                      className="data-disabled:cursor-pointer"
-                      disabled={fullscreenHUDToggleSaving}
-                      onCheckedChange={(checked) => void setFullscreenHUDEnabled(checked)}
-                    />
-                  </div>
-                  <Separator />
-                  <div className="grid max-w-xs gap-2">
-                    <Label htmlFor="fullscreen-hud-side-offset">左右偏移（px）</Label>
-                    <Input
-                      id="fullscreen-hud-side-offset"
-                      type="number"
-                      min={0}
-                      max={200}
-                      value={fullscreenHUDSideOffsetInput}
-                      onChange={(event) => setFullscreenHUDSideOffsetInput(event.target.value)}
-                    />
-                  </div>
-                  <Button
-                    onClick={() => void saveFullscreenHUDSettings()}
-                    disabled={!fullscreenHUDSettingsChanged}
-                  >
-                    保存
-                  </Button>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
                   <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:gap-4">
                     <CardTitle>本地存储</CardTitle>
                     {!isMobile && (
@@ -3681,9 +3737,8 @@ function App() {
                   </div>
                 </CardContent>
               </Card>
-
-            </div>
-          </ScrollArea>
+            </SettingsTabPanel>
+          </Tabs>
         </DialogContent>
       </Dialog>
 
@@ -3731,6 +3786,7 @@ function App() {
                 isAndroid={isAndroid}
                 isMobile={isMobile}
                 mobileLongPressRate={state.mobileLongPressRate}
+                defaultMuted={state.defaultMuted}
                 titleLines={state.titleLines}
                 fullscreenHUDEnabled={state.fullscreenHudEnabled}
                 fullscreenHUDSideOffsetPX={state.fullscreenHudSideOffsetPx}

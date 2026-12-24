@@ -19,6 +19,7 @@ export interface AppState {
     "fullscreenHudEnabled": boolean;
     "fullscreenHudSideOffsetPx": number;
     "mobileLongPressRate": number;
+    "defaultMuted": boolean;
     "storageDirectory": string;
     "configPath": string;
     "videoMetadataDirectory": string;

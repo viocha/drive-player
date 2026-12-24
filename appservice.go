@@ -37,6 +37,7 @@ const (
 	defaultFullscreenHUDEnabled                = false
 	defaultFullscreenHUDSideOffsetPX           = 0
 	defaultMobileLongPressRate                 = 3.0
+	defaultVideoMuted                          = false
 	defaultTitleLines                          = 1
 	defaultCoverPreviewWidth                   = 480
 	minVideoMetadataMaxAgeDays                 = 1
@@ -77,6 +78,7 @@ type AppState struct {
 	FullscreenHUDEnabled                bool                 `json:"fullscreenHudEnabled"`
 	FullscreenHUDSideOffsetPX           int                  `json:"fullscreenHudSideOffsetPx"`
 	MobileLongPressRate                 float64              `json:"mobileLongPressRate"`
+	DefaultMuted                        bool                 `json:"defaultMuted"`
 	StorageDirectory                    string               `json:"storageDirectory"`
 	ConfigPath                          string               `json:"configPath"`
 	VideoMetadataDirectory              string               `json:"videoMetadataDirectory"`
@@ -122,6 +124,7 @@ type diskConfig struct {
 	FullscreenHUDEnabled                bool            `json:"fullscreenHudEnabled"`
 	FullscreenHUDSideOffsetPX           int             `json:"fullscreenHudSideOffsetPx"`
 	MobileLongPressRate                 float64         `json:"mobileLongPressRate"`
+	DefaultMuted                        bool            `json:"defaultMuted"`
 }
 
 type AppService struct {
@@ -157,6 +160,7 @@ func NewAppService() (*AppService, error) {
 		FullscreenHUDEnabled:                defaultFullscreenHUDEnabled,
 		FullscreenHUDSideOffsetPX:           defaultFullscreenHUDSideOffsetPX,
 		MobileLongPressRate:                 defaultMobileLongPressRate,
+		DefaultMuted:                        defaultVideoMuted,
 	}
 	if data, err := os.ReadFile(configPath); err == nil {
 		_ = json.Unmarshal(data, &config)
@@ -331,6 +335,7 @@ func (s *AppService) GetState() AppState {
 		FullscreenHUDEnabled:                s.config.FullscreenHUDEnabled,
 		FullscreenHUDSideOffsetPX:           s.config.FullscreenHUDSideOffsetPX,
 		MobileLongPressRate:                 s.config.MobileLongPressRate,
+		DefaultMuted:                        s.config.DefaultMuted,
 		StorageDirectory:                    storageDirectory,
 		ConfigPath:                          s.configPath,
 		VideoMetadataDirectory:              filepath.Join(storageDirectory, "video-metadata"),
@@ -803,6 +808,21 @@ func (s *AppService) SetFullscreenHUDSettings(enabled bool, offsetPX int) (AppSt
 	config := s.config
 	s.mu.Unlock()
 
+	if err := s.saveConfig(config); err != nil {
+		s.mu.Lock()
+		s.config = previous
+		s.mu.Unlock()
+		return AppState{}, err
+	}
+	return s.GetState(), nil
+}
+
+func (s *AppService) SetDefaultMuted(muted bool) (AppState, error) {
+	s.mu.Lock()
+	previous := s.config
+	s.config.DefaultMuted = muted
+	config := s.config
+	s.mu.Unlock()
 	if err := s.saveConfig(config); err != nil {
 		s.mu.Lock()
 		s.config = previous

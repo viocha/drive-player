@@ -139,6 +139,10 @@ export function SetCoverPreviewWidth(width: number): $CancellablePromise<$models
     return $Call.ByID(574839397, width);
 }
 
+export function SetDefaultMuted(muted: boolean): $CancellablePromise<$models.AppState> {
+    return $Call.ByID(1249908462, muted);
+}
+
 export function SetFullscreenHUDSettings(enabled: boolean, offsetPX: number): $CancellablePromise<$models.AppState> {
     return $Call.ByID(1802682481, enabled, offsetPX);
 }
