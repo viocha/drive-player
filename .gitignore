@@ -4,6 +4,7 @@ bin/
 *.syso
 
 # Frontend generated files
+frontend/bindings/
 frontend/dist/
 frontend/node_modules/
 

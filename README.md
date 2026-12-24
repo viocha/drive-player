@@ -66,6 +66,8 @@ go test ./...
 task build
 ```
 
+`frontend/bindings/` 由 Wails 在构建时自动生成，不纳入 Git。首次克隆后若需要单独运行前端类型检查，可先在项目根目录执行 `wails3 generate bindings -ts -i`。
+
 ## 代码结构
 
 ```text
