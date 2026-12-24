@@ -99,7 +99,8 @@ import { TitleLinesSettings } from "@/components/title-lines-settings";
 import { TruncatedName } from "@/components/truncated-name";
 import { VideoCover, VideoCoverPreview } from "@/components/video-cover";
 import { FileActionsMenu } from "@/components/file-actions-menu";
-import { FileActionDialog, type FileAction, type FileActionDialogHandle } from "@/components/file-action-dialog";
+import { FileActionDialog, type FileAction, type FileMutationAction, type FileActionDialogHandle } from "@/components/file-action-dialog";
+import { formatSize, formatFrameRate, formatDate, getFileProperties } from "@/lib/file-properties";
 import { captureVideoPreview, captureVideoThumbnail, extractVideoSnapshots } from "@/lib/video-snapshots";
 
 const { Player } = createPlayer({ features: driveVideoFeatures });
@@ -1531,25 +1532,6 @@ function hasVideoSnapshotAt(snapshots: VideoSnapshot[], position: number) {
   return snapshots.some((snapshot) => Math.abs(snapshot.requestedPosition - position) <= 0.05);
 }
 
-function formatSize(bytes: number) {
-  if (!bytes) return "—";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  const digits = unitIndex === 0 || value >= 100 ? 0 : value >= 10 ? 1 : 2;
-  return `${value.toFixed(digits)} ${units[unitIndex]}`;
-}
-
-function formatFrameRate(frameRate: number) {
-  if (!Number.isFinite(frameRate) || frameRate <= 0) return "";
-  const rounded = Math.round(frameRate * 1000) / 1000;
-  return Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
-}
-
 function hasCompleteVideoMediaMetadata(metadata?: VideoMediaMetadata) {
   return Boolean(
     metadata
@@ -1563,19 +1545,6 @@ function hasCompleteVideoMediaMetadata(metadata?: VideoMediaMetadata) {
 function formatVideoMediaMetadata(metadata?: VideoMediaMetadata) {
   if (!hasCompleteVideoMediaMetadata(metadata) || !metadata) return "";
   return `${metadata.width}×${metadata.height}@${formatFrameRate(metadata.frameRate)}`;
-}
-
-function formatDate(value: string) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
 }
 
 function normalizePath(value: string) {
@@ -2308,7 +2277,7 @@ function App() {
     setCanGoForward(directoryForwardHistory.current.length > 0);
   }, []);
 
-  const completeFileAction = useCallback((action: FileAction, renamedPath?: string) => {
+  const completeFileAction = useCallback((action: FileMutationAction, renamedPath?: string) => {
     const session = accountBrowseSessions.current[action.accountID];
     if (!session) return;
     const oldPath = action.entry.path;
@@ -3275,7 +3244,17 @@ function App() {
         </div>
       </main>
 
-      {fileAction && <FileActionDialog ref={fileActionDialogRef} action={fileAction} isMobile={isMobile} titleLines={state.titleLines} initialEntries={getCachedDirectory(parentDirectory(fileAction.entry.path)) ?? undefined} browseDirectory={browseMoveDirectory} onClosed={() => setFileAction(null)} onComplete={completeFileAction} />}
+      {fileAction && <FileActionDialog
+        ref={fileActionDialogRef}
+        action={fileAction}
+        isMobile={isMobile}
+        titleLines={state.titleLines}
+        initialEntries={fileAction.kind === "move" ? getCachedDirectory(parentDirectory(fileAction.entry.path)) ?? undefined : undefined}
+        browseDirectory={browseMoveDirectory}
+        properties={fileAction.kind === "properties" ? getFileProperties(fileAction.entry, accounts.find((account) => account.id === fileAction.accountID)?.name ?? "", isVideo(fileAction.entry), videoMetadataByPath[fileAction.entry.path]) : undefined}
+        onClosed={() => setFileAction(null)}
+        onComplete={completeFileAction}
+      />}
 
       <Dialog
         open={deleteDialogOpen}

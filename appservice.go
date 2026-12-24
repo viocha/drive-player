@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -1114,14 +1115,56 @@ func davResponseToEntry(item davResponse, endpoint string) (FileEntry, bool) {
 		}
 	}
 
+	isDirectory := prop.ResourceType.Collection != nil
+	contentType := strings.TrimSpace(prop.ContentType)
+	if contentType == "" {
+		// WebDAV 服务端可以将成功属性分散在多个 propstat。
+		for _, stat := range item.PropStats {
+			if strings.Contains(stat.Status, " 200 ") {
+				if contentType = strings.TrimSpace(stat.Prop.ContentType); contentType != "" {
+					break
+				}
+			}
+		}
+	}
+	if contentType == "" && !isDirectory {
+		contentType = inferFileContentType(name)
+	}
+
 	return FileEntry{
 		Name:        name,
 		Path:        remotePath,
-		IsDirectory: prop.ResourceType.Collection != nil,
+		IsDirectory: isDirectory,
 		Size:        size,
 		ModifiedAt:  modifiedAt,
-		ContentType: prop.ContentType,
+		ContentType: contentType,
 	}, true
+}
+
+func inferFileContentType(name string) string {
+	extension := strings.ToLower(path.Ext(name))
+	if contentType := mime.TypeByExtension(extension); contentType != "" {
+		return contentType
+	}
+	// Android 等系统未必提供额外 MIME 数据库，补齐常见视频扩展名。
+	switch extension {
+	case ".m4v":
+		return "video/x-m4v"
+	case ".mov":
+		return "video/quicktime"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".avi":
+		return "video/x-msvideo"
+	case ".wmv":
+		return "video/x-ms-wmv"
+	case ".flv":
+		return "video/x-flv"
+	case ".ts", ".m2ts":
+		return "video/mp2t"
+	default:
+		return "application/octet-stream"
+	}
 }
 
 func remotePathFromHref(href, endpoint string) string {

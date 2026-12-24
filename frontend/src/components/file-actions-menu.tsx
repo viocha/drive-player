@@ -1,15 +1,16 @@
 import { useRef, type ReactElement } from "react";
 import { Clipboard } from "@wailsio/runtime";
-import { Copy, FolderInput, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Copy, FolderInput, Info, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { AppService, type FileEntry } from "../../bindings/drive-player";
 import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { toast } from "@/components/ui/toast";
+import type { FileAction } from "./file-action-dialog";
 
 export function FileActionsMenu({ entry, accountID, children, onOpenChange, onCloseComplete, onAction, onRefreshMetadata, onRefreshCover, refreshingMetadata, refreshingCover }: {
   entry: FileEntry; accountID: string; children: ReactElement;
   onOpenChange: (open: boolean) => void;
   onCloseComplete: () => void;
-  onAction: (kind: "rename" | "move" | "delete") => void;
+  onAction: (kind: FileAction["kind"]) => void;
   onRefreshMetadata?: () => void; onRefreshCover?: () => void;
   refreshingMetadata: boolean; refreshingCover: boolean;
 }) {
@@ -47,6 +48,10 @@ export function FileActionsMenu({ entry, accountID, children, onOpenChange, onCl
         <ContextMenuItem onClick={() => { pendingAction.current = () => onAction("rename"); }}><Pencil />重命名</ContextMenuItem>
         <ContextMenuItem onClick={() => { pendingAction.current = () => onAction("move"); }}><FolderInput />移动</ContextMenuItem>
         <ContextMenuItem variant="destructive" onClick={() => { pendingAction.current = () => onAction("delete"); }}><Trash2 />删除</ContextMenuItem>
+      </ContextMenuGroup>
+      <ContextMenuSeparator />
+      <ContextMenuGroup>
+        <ContextMenuItem onClick={() => { pendingAction.current = () => onAction("properties"); }}><Info />属性</ContextMenuItem>
       </ContextMenuGroup>
     </ContextMenuContent>
   </ContextMenu>;

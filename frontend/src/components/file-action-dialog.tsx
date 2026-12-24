@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, useState, type FormEvent, type Ref } from "react";
+import { Fragment, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from "react";
 import { AppService, type FileEntry } from "../../bindings/drive-player";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,10 +9,11 @@ import { MoveTargetBrowser, type BrowseMoveDirectory, type MoveTarget } from "@/
 import { TruncatedName } from "@/components/truncated-name";
 import { cn } from "@/lib/utils";
 
-export type FileAction = { kind: "rename" | "move" | "delete"; entry: FileEntry; accountID: string };
+export type FileMutationAction = { kind: "rename" | "move" | "delete"; entry: FileEntry; accountID: string };
+export type FileAction = FileMutationAction | { kind: "properties"; entry: FileEntry; accountID: string };
 export type FileActionDialogHandle = { close: () => void };
 
-export function FileActionDialog({ ref, action, initialEntries, isMobile, titleLines, browseDirectory, onClosed, onComplete }: {
+export function FileActionDialog({ ref, action, initialEntries, isMobile, titleLines, browseDirectory, properties, onClosed, onComplete }: {
   ref?: Ref<FileActionDialogHandle>;
   action: FileAction;
   initialEntries?: FileEntry[];
@@ -20,7 +21,8 @@ export function FileActionDialog({ ref, action, initialEntries, isMobile, titleL
   titleLines: number;
   browseDirectory: BrowseMoveDirectory;
   onClosed: () => void;
-  onComplete: (action: FileAction, renamedPath?: string) => void;
+  properties?: [string, string][];
+  onComplete: (action: FileMutationAction, renamedPath?: string) => void;
 }) {
   const dot = action.entry.isDirectory ? -1 : action.entry.name.lastIndexOf(".");
   const extension = dot > 0 ? action.entry.name.slice(dot) : "";
@@ -39,7 +41,7 @@ export function FileActionDialog({ ref, action, initialEntries, isMobile, titleL
   const valid = Boolean(stem.trim()) && stem !== "." && stem !== ".." && !/[/\\\p{Cc}]/u.test(stem);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (submitting.current || (rename && (!valid || stem === originalStem)) || (move && (target.loading || target.path === initialDirectory))) return;
+    if (action.kind === "properties" || submitting.current || (rename && (!valid || stem === originalStem)) || (move && (target.loading || target.path === initialDirectory))) return;
     submitting.current = true;
     setBusy(true);
     try {
@@ -56,6 +58,25 @@ export function FileActionDialog({ ref, action, initialEntries, isMobile, titleL
       setBusy(false);
     }
   }
+  if (action.kind === "properties") return (
+    <Dialog open={open} onOpenChange={setOpen} onOpenChangeComplete={(value) => { if (!value) onClosed(); }}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-xl">
+        <DialogHeader className="shrink-0 pr-8">
+          <DialogTitle>属性</DialogTitle>
+        </DialogHeader>
+        <div className="min-h-0 overflow-y-auto">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3">
+            {properties?.map(([label, value]) => (
+              <Fragment key={label}>
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="min-w-0 break-all select-text">{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
   return <Dialog open={open} onOpenChange={(value) => { if (!submitting.current) setOpen(value); }} onOpenChangeComplete={(value) => { if (!value) onClosed(); }}>
     <DialogContent initialFocus={rename ? nameInputRef : undefined} showCloseButton={!busy} fullscreen={move && isMobile} className={move ? cn("flex min-h-0 flex-col gap-0 overflow-hidden p-0", isMobile ? "top-0 left-0 h-dvh w-screen max-w-none translate-x-0 translate-y-0 sm:max-w-none" : "h-[min(44rem,calc(100dvh-2rem))] sm:max-w-3xl") : "sm:max-w-xl"}>
       <form onSubmit={(event) => void submit(event)} className={move ? "flex min-h-0 min-w-0 flex-1 flex-col" : "flex min-w-0 flex-col gap-4"}>
