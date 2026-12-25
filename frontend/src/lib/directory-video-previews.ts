@@ -17,7 +17,6 @@ export async function loadDirectoryVideoPreviews<T extends { path: string }>(ent
   generateCover: (entry: T, signal: AbortSignal) => Promise<string>;
   concurrency?: 1 | 2;
   prioritize?: (entries: T[]) => T[];
-  generateBoth?: (entry: T, signal: AbortSignal, onMetadata: (metadata: VideoMediaMetadata) => void, onCover: (cover: string) => void) => Promise<void>;
   onMetadata: (entry: T, metadata: VideoMediaMetadata) => void;
   onCover: (entry: T, cover: string) => void;
 }, timeoutMS = DIRECTORY_PREVIEW_TIMEOUT_MS) {
@@ -33,34 +32,31 @@ export async function loadDirectoryVideoPreviews<T extends { path: string }>(ent
     return !preview?.metadata.found || !preview.cover;
   });
   const missing = handlers.prioritize?.(uncached) ?? uncached;
-  let next = 0;
-  const worker = async () => {
-    while (!signal.aborted && next < missing.length) {
-      const entry = missing[next++];
-      const preview = byPath.get(entry.path);
-      try {
-        await withTimeout(signal, timeoutMS, async taskSignal => {
-          const onMetadata = (metadata: VideoMediaMetadata) => {
-            if (!taskSignal.aborted) handlers.onMetadata(entry, metadata);
-          };
-          const onCover = (cover: string) => {
-            if (!taskSignal.aborted) handlers.onCover(entry, cover);
-          };
-          const generateBoth = handlers.generateBoth;
-          if (!preview?.metadata.found && !preview?.cover && generateBoth) {
-            await Promise.allSettled([Promise.resolve().then(() => generateBoth(entry, taskSignal, onMetadata, onCover))]);
-            return;
-          }
-          await Promise.allSettled([
-            !preview?.metadata.found ? Promise.resolve().then(() => handlers.generateMetadata(entry, taskSignal)).then(onMetadata) : Promise.resolve(),
-            !preview?.cover ? Promise.resolve().then(() => handlers.generateCover(entry, taskSignal)).then(onCover) : Promise.resolve(),
-          ]);
-        });
-      } catch (error) {
-        if (signal.aborted) return;
-        if (!(error instanceof DOMException && error.name === "TimeoutError")) throw error;
+  // 两条队列分别限制并发、计算超时；任何一项慢请求都不会占用另一条队列的工作槽。
+  const runQueue = async <R>(
+    items: T[],
+    generate: (entry: T, signal: AbortSignal) => Promise<R>,
+    onResult: (entry: T, result: R) => void,
+  ) => {
+    let next = 0;
+    const worker = async () => {
+      while (!signal.aborted && next < items.length) {
+        const entry = items[next++];
+        try {
+          await withTimeout(signal, timeoutMS, async taskSignal => {
+            const result = await generate(entry, taskSignal);
+            if (!taskSignal.aborted) onResult(entry, result);
+          });
+        } catch {
+          if (signal.aborted) return;
+          // 单项失败或超时不阻止本队列处理下一项，也不影响另一条队列。
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(handlers.concurrency ?? 1, items.length) }, worker));
   };
-  await Promise.all(Array.from({ length: Math.min(handlers.concurrency ?? 1, missing.length) }, worker));
+  await Promise.all([
+    runQueue(missing.filter(entry => !byPath.get(entry.path)?.metadata.found), handlers.generateMetadata, handlers.onMetadata),
+    runQueue(missing.filter(entry => !byPath.get(entry.path)?.cover), handlers.generateCover, handlers.onCover),
+  ]);
 }

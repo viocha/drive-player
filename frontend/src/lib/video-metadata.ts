@@ -1,8 +1,11 @@
 import mediaInfoFactory, { isTrackType, type MediaInfo } from "mediainfo.js";
 import mediaInfoWasmURL from "mediainfo.js/MediaInfoModule.wasm?url";
 import { withAbortSignal } from "./abortable-task";
+import { parseMkvTrackMetadata } from "./mkv-metadata";
+import { createVideoByteReader } from "./video-byte-ranges";
 
 const MEDIA_INFO_CHUNK_SIZE = 256 * 1024;
+const MKV_HEADER_BYTES = 64 * 1024;
 
 export type VideoMediaMetadata = {
   width: number;
@@ -117,6 +120,31 @@ async function analyzeVideoMetadataNow(src: string, fileSize: number, signal: Ab
 
 export async function analyzeVideoMetadata(src: string, fileSize: number, signal: AbortSignal) {
   signal.throwIfAborted();
+  const path = src.split(/[?#]/, 1)[0];
+  // 仅提取画质时无需 WebCodecs；复用现有 MP4 容器索引，失败后再进入 MediaInfo。
+  if (/\.(mp4|m4v|mov)$/i.test(path) && Number.isSafeInteger(fileSize) && fileSize > 0) {
+    try {
+      return await withAbortSignal(signal, async () => {
+        const { createKeyframeSource } = await import("./video-keyframes");
+        signal.throwIfAborted();
+        const source = await createKeyframeSource(src, fileSize, signal);
+        try {
+          signal.throwIfAborted();
+          const metadata = await source.getMetadata();
+          signal.throwIfAborted();
+          return metadata;
+        } finally { source.dispose(); }
+      });
+    } catch { signal.throwIfAborted(); }
+  }
+  // MKV 的容器头通常已包含完整画质信息；无需进入串行 MediaInfo 队列。
+  if (/\.mkv$/i.test(path) && Number.isSafeInteger(fileSize) && fileSize > 0) {
+    try {
+      const data = await withAbortSignal(signal, () => createVideoByteReader(src, fileSize, signal)(0, Math.min(fileSize, MKV_HEADER_BYTES)));
+      const metadata = parseMkvTrackMetadata(data);
+      if (metadata) return metadata;
+    } catch { signal.throwIfAborted(); }
+  }
   const run = () => analyzeVideoMetadataNow(src, fileSize, signal);
   const result = mediaInfoAnalysisQueue.then(run, run);
   mediaInfoAnalysisQueue = result.then(() => undefined, () => undefined);

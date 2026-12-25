@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, type ReactNode, type Ref } from "react";
 import { Play } from "lucide-react";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Spinner } from "@/components/ui/spinner";
@@ -6,13 +6,23 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 
 type CoverPreview = { src: string; name: string };
 
+export type VideoCoverPreviewHandle = { close: () => boolean };
+
 function isCoverPreviewTarget(target: EventTarget | null) {
   return target instanceof Element && Boolean(target.closest("[data-cover-preview-trigger], [data-cover-preview-popup]"));
 }
 
-function MobileCoverPreview({ children }: { children: ReactNode }) {
+function MobileCoverPreview({ children, closeRef }: { children: ReactNode; closeRef?: Ref<VideoCoverPreviewHandle> }) {
   const openRef = useRef(false);
   const actionsRef = useRef<{ close: () => void; unmount: () => void }>(null);
+  // Android 返回键先关闭当前预览，关闭后才交给目录导航。
+  useImperativeHandle(closeRef, () => ({
+    close() {
+      if (!openRef.current || !actionsRef.current) return false;
+      actionsRef.current.close();
+      return true;
+    },
+  }), []);
   useEffect(() => {
     // 触屏的 outside-press 可能先于 click 关闭 Popover，记录当前手势是否始于外部。
     let outsidePress = false;
@@ -50,8 +60,8 @@ function MobileCoverPreview({ children }: { children: ReactNode }) {
   </Popover>;
 }
 
-export function VideoCoverPreview({ children, width, isMobile }: { children: ReactNode; width: number; isMobile: boolean }) {
-  if (isMobile) return <MobileCoverPreview>{children}</MobileCoverPreview>;
+export function VideoCoverPreview({ children, width, isMobile, closeRef }: { children: ReactNode; width: number; isMobile: boolean; closeRef?: Ref<VideoCoverPreviewHandle> }) {
+  if (isMobile) return <MobileCoverPreview closeRef={closeRef}>{children}</MobileCoverPreview>;
   if (!width) return children;
   return <HoverCard<CoverPreview>>
     {({ payload }) => <>

@@ -51,6 +51,34 @@
       bottom: 0;
     }
 
+    /* 每段媒体缓冲单独绘制；保留章节间隙，不填充不连续区间。 */
+    .media-time-slider-buffer-range {
+      position: absolute;
+      pointer-events: none;
+      border-radius: var(--media-control-radius);
+      background-color: currentColor;
+    }
+
+    @supports (color: color-mix(in lab, red, red)) {
+      .media-time-slider-buffer-range {
+        background-color: color-mix(in oklab, currentcolor 20%, transparent);
+      }
+    }
+
+    .media-time-slider-chapter-track[data-orientation="horizontal"] > .media-time-slider-buffer-range {
+      top: 0;
+      bottom: 0;
+      left: max(var(--media-buffer-range-start), calc(var(--media-slider-chapter-start) + var(--media-spacing) * var(--media-chapter-inset-start)));
+      right: max(calc(100% - var(--media-buffer-range-end)), calc(100% - var(--media-slider-chapter-end) + var(--media-spacing) * var(--media-chapter-inset-end)));
+    }
+
+    .media-time-slider-chapter-track[data-orientation="vertical"] > .media-time-slider-buffer-range {
+      left: 0;
+      right: 0;
+      bottom: max(var(--media-buffer-range-start), calc(var(--media-slider-chapter-start) + var(--media-spacing) * var(--media-chapter-inset-start)));
+      top: max(calc(100% - var(--media-buffer-range-end)), calc(100% - var(--media-slider-chapter-end) + var(--media-spacing) * var(--media-chapter-inset-end)));
+    }
+
     .media-slider-fill {
       pointer-events: none;
       position: absolute;

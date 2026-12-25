@@ -97,11 +97,11 @@ import { FullscreenHUD, type FullscreenHUDHandle } from "@/components/fullscreen
 import { VideoDataCacheSettings } from "@/components/video-data-cache-settings";
 import { TitleLinesSettings } from "@/components/title-lines-settings";
 import { TruncatedName } from "@/components/truncated-name";
-import { VideoCover, VideoCoverPreview } from "@/components/video-cover";
+import { VideoCover, VideoCoverPreview, type VideoCoverPreviewHandle } from "@/components/video-cover";
 import { FileActionsMenu } from "@/components/file-actions-menu";
 import { FileActionDialog, type FileAction, type FileMutationAction, type FileActionDialogHandle } from "@/components/file-action-dialog";
 import { formatSize, formatFrameRate, formatDate, getFileProperties } from "@/lib/file-properties";
-import { captureVideoPreview, captureVideoThumbnail, extractVideoSnapshots } from "@/lib/video-snapshots";
+import { captureVideoThumbnail, extractVideoSnapshots } from "@/lib/video-snapshots";
 
 const { Player } = createPlayer({ features: driveVideoFeatures });
 
@@ -1884,6 +1884,7 @@ function App() {
   const [defaultMutedSaving, setDefaultMutedSaving] = useState(false);
   const directoryRequestId = useRef(0);
   const openContextMenuPath = useRef("");
+  const coverPreviewRef = useRef<VideoCoverPreviewHandle>(null);
   const directoryRequest = useRef<ReturnType<typeof AppService.ListDirectory> | null>(null);
   const directoryAbortController = useRef<AbortController | null>(null);
   const videoMetadataAbortController = useRef<AbortController | null>(null);
@@ -2113,18 +2114,6 @@ function App() {
         }
         return [...entries.filter(entry => visiblePaths.has(entry.path)), ...entries.filter(entry => !visiblePaths.has(entry.path))];
       },
-      generateBoth: async (entry, signal, onMetadata, onCover) => {
-        const playbackURL = await withCancellableRequest(signal, () => AppService.GetPlaybackURL(entry.path, entry.modifiedAt, entry.size));
-        await captureVideoPreview(playbackURL, entry.size, state?.videoMetadataThumbnailOffsetPercent ?? 50, signal, {
-          fallbackMetadata: () => analyzeVideoMetadata(playbackURL, entry.size, signal),
-          onMetadata: async metadata => onMetadata(await saveGeneratedVideoMetadata(entry, metadata, signal)),
-          onCover: async cover => {
-            await withCancellableRequest(signal, () => AppService.SaveVideoCover(entry.path, entry.modifiedAt, cover));
-            signal.throwIfAborted();
-            onCover(cover);
-          },
-        });
-      },
       onMetadata: (entry, metadata) => {
         if (current()) setVideoMetadataByPath((value) => ({ ...value, [entry.path]: metadata }));
       },
@@ -2132,7 +2121,7 @@ function App() {
         if (current()) setThumbnailImages((value) => ({ ...value, [entry.path]: cover }));
       },
     }).catch(() => { /* 缓存读取失败不影响目录浏览，切换目录会重新读取。 */ });
-  }, [generateAndCacheVideoMetadata, generateAndCacheVideoCover, isMobile, saveGeneratedVideoMetadata, state?.videoMetadataThumbnailOffsetPercent]);
+  }, [generateAndCacheVideoMetadata, generateAndCacheVideoCover, isMobile]);
 
   const refreshVideoMetadata = useCallback(async (entry: FileEntry) => {
     if (!isVideo(entry) || refreshingVideoMetadataPaths.has(entry.path)) return;
@@ -2908,6 +2897,7 @@ function App() {
       __drivePlayerExitFullscreen?: () => boolean;
     };
     backWindow.__drivePlayerHandleBack = () => {
+      if (coverPreviewRef.current?.close()) return true;
       if (fileAction) {
         fileActionDialogRef.current?.close();
         return true;
@@ -3131,7 +3121,7 @@ function App() {
                     </TableHeader>
                   </Table>
                 )}
-                <VideoCoverPreview width={state.coverPreviewWidth} isMobile={isMobile}>
+                <VideoCoverPreview width={state.coverPreviewWidth} isMobile={isMobile} closeRef={coverPreviewRef}>
                 <ScrollArea viewportRef={directoryScrollViewportRef} className="min-h-0 flex-1">
                   <Table className="table-fixed">
                     <colgroup>
@@ -3144,14 +3134,14 @@ function App() {
                       {visibleEntries.map((entry) => {
                           const mediaMetadata = videoMetadataByPath[entry.path];
                           const thumbnailDataURL = thumbnailImages[entry.path];
-                          const thumbnailResultReady = Boolean(
+                          const metadataReady = Boolean(
                             hasCompleteVideoMediaMetadata(mediaMetadata),
                           );
                           const refreshingMetadata = !entry.isDirectory && refreshingVideoMetadataPaths.has(entry.path);
                           const refreshingCover = !entry.isDirectory && refreshingVideoCoverPaths.has(entry.path);
                           const metadataContent = (
                             <span className="inline-flex min-w-0 max-w-full items-center gap-1.5" aria-busy={refreshingMetadata}>
-                              <span className="min-w-0 truncate">{thumbnailResultReady ? formatVideoMediaMetadata(mediaMetadata) : "\u00a0"}</span>
+                              <span className="min-w-0 truncate">{metadataReady ? formatVideoMediaMetadata(mediaMetadata) : "\u00a0"}</span>
                               {refreshingMetadata && <Spinner className="shrink-0" aria-label="正在刷新元信息" />}
                             </span>
                           );
@@ -3175,7 +3165,7 @@ function App() {
                                       <div className="mt-1 flex min-w-0 items-center gap-2.5 text-xs text-muted-foreground">
                                         <span className="flex min-w-0 flex-1 items-center gap-2.5">
                                           <span className="shrink-0">{formatSize(entry.size)}</span>
-                                          {(thumbnailResultReady || refreshingMetadata) && metadataContent}
+                                          {(metadataReady || refreshingMetadata) && metadataContent}
                                         </span>
                                         <span className="shrink-0">{formatDate(entry.modifiedAt)}</span>
                                       </div>

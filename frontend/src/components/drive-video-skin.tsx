@@ -1,9 +1,10 @@
 import type { CSSProperties, PropsWithChildren, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Hotkey, selectControls, selectPlayback, useContainer, usePlayer } from "@videojs/react";
-import { type AnyPlayerStore, type GestureMatchResult, type GestureRecognizer, getGestureCoordinator, resolveGestureAction, resolveHotkeyAction } from "@videojs/core/dom";
+import { type AnyPlayerStore, getGestureCoordinator, resolveGestureAction, resolveHotkeyAction } from "@videojs/core/dom";
 import { bindPlaybackShortcuts } from "@/lib/playback-shortcuts";
 import { bindControlsHover } from "@/lib/controls-hover";
+import { DriveTapRecognizer } from "@/lib/playback-tap-gestures";
 import { Container } from "@/components/videojs/ui/container";
 import { BufferingIndicator } from "@/components/videojs/ui/buffering-indicator";
 import { ErrorDialog } from "@/components/videojs/ui/error-dialog";
@@ -13,51 +14,11 @@ import "@/components/videojs/styles/video/base.css";
 import "@/components/videojs/video/skin.css";
 
 const SEEK_TIME = 10;
-const DOUBLE_TAP_WINDOW = 300;
 export const DRIVE_VIDEO_CONTROLS_ACTIVITY_EVENT = "drive-video-controls-activity";
 
 function restartControlsIdle(container: HTMLElement | null): void {
   if (!container) return;
   container.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse" }));
-}
-
-class DriveTapRecognizer implements GestureRecognizer {
-  private lastTapTime = 0;
-  private tapTimer: number | null = null;
-
-  handleUp(matches: GestureMatchResult, event: PointerEvent): void {
-    if (matches.resolve("doubletap").length === 0) {
-      matches.resolve("tap")[0]?.onActivate(event);
-      return;
-    }
-
-    const now = Date.now();
-    if (now - this.lastTapTime <= DOUBLE_TAP_WINDOW) {
-      this.clearTimer();
-      this.lastTapTime = 0;
-      matches.resolve("doubletap")[0]?.onActivate(event);
-      return;
-    }
-
-    this.lastTapTime = now;
-    this.clearTimer();
-    this.tapTimer = window.setTimeout(() => {
-      this.tapTimer = null;
-      this.lastTapTime = 0;
-      matches.resolve("tap")[0]?.onActivate(event);
-    }, DOUBLE_TAP_WINDOW);
-  }
-
-  reset(): void {
-    this.clearTimer();
-    this.lastTapTime = 0;
-  }
-
-  private clearTimer(): void {
-    if (this.tapTimer === null) return;
-    window.clearTimeout(this.tapTimer);
-    this.tapTimer = null;
-  }
 }
 
 export type DriveVideoSkinProps = PropsWithChildren<{
@@ -116,7 +77,7 @@ export function DriveVideoSkin({
   useEffect(() => {
     if (!container) return;
 
-    const recognizer = new DriveTapRecognizer();
+    const recognizer = new DriveTapRecognizer(() => (container.querySelector<HTMLElement>(".media-player-pane") ?? container).getBoundingClientRect());
     const coordinator = getGestureCoordinator(container);
     const cleanups: Array<() => void> = [];
     const addAction = (
@@ -184,9 +145,9 @@ export function DriveVideoSkin({
       },
     }));
     addAction("tap", "togglePaused", undefined, "mouse", "center");
-    addAction("doubletap", "seekStep", -SEEK_TIME, undefined, "left");
-    addAction("doubletap", nativeFullscreen ? "togglePaused" : "toggleFullscreen", undefined, undefined, "center");
-    addAction("doubletap", "seekStep", SEEK_TIME, undefined, "right");
+    addAction("doubletap", "seekStep", -SEEK_TIME);
+    addAction("doubletap", nativeFullscreen ? "togglePaused" : "toggleFullscreen");
+    addAction("doubletap", "seekStep", SEEK_TIME);
 
     return () => {
       cleanups.forEach((cleanup) => cleanup());

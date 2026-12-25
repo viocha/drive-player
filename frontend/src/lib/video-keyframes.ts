@@ -51,7 +51,6 @@ export async function createKeyframeSource(src: string, size: number, signal: Ab
     })();
     return {
       dispose,
-      releaseDecoder,
       getDuration,
       async getMetadata(): Promise<VideoMediaMetadata> {
         const [width, height, metrics] = await Promise.all([

@@ -58,38 +58,65 @@ test("失败任务结束后处理后续缺失项，同时只生成一个视频",
   expect(shown).toEqual([entries[2].path]);
 });
 
-test("最多两个视频同时提取，可见项优先且慢任务不阻塞其他项", async () => {
+
+test("两个封面槽位都阻塞时，全部画质仍按可见项优先独立完成", async () => {
   const cached = previews().map(item => ({ ...item, metadata: { ...metadata, found: false }, cover: "" }));
-  const slow = Promise.withResolvers<void>();
-  const otherDone = Promise.withResolvers<void>();
-  const started: string[] = [], shown: string[] = [];
-  let active = 0, peak = 0;
+  const slowCovers = Promise.withResolvers<void>();
+  const allMetadata = Promise.withResolvers<void>();
+  const metadataStarted: string[] = [], coverStarted: string[] = [], shown: string[] = [];
+  let activeMetadata = 0, peakMetadata = 0, activeCovers = 0, peakCovers = 0;
+  const order = [entries[3], entries[4], ...entries.slice(0, 3)].map(entry => entry.path);
   const job = loadDirectoryVideoPreviews(entries, new AbortController().signal, {
     loadCached: async () => cached, onCached: () => {},
     concurrency: 2,
     prioritize: items => [items[3], items[4], ...items.slice(0, 3)],
-    generateMetadata: async () => { throw new Error("不应单独提取画质"); },
-    generateCover: async () => { throw new Error("不应单独提取封面"); },
-    generateBoth: async (entry, _signal, onMetadata, onCover) => {
-      active++; peak = Math.max(peak, active);
-      started.push(entry.path);
-      try {
-        onMetadata(metadata);
-        if (entry === entries[3]) await slow.promise;
-        onCover("cover");
-        if (entry === entries[2]) otherDone.resolve();
-      } finally { active--; }
+    generateMetadata: async entry => {
+      activeMetadata++; peakMetadata = Math.max(peakMetadata, activeMetadata);
+      metadataStarted.push(entry.path);
+      await Promise.resolve();
+      activeMetadata--;
+      return metadata;
     },
-    onMetadata: () => {}, onCover: entry => shown.push(entry.path),
+    generateCover: async entry => {
+      activeCovers++; peakCovers = Math.max(peakCovers, activeCovers);
+      coverStarted.push(entry.path);
+      try { await slowCovers.promise; return "cover"; }
+      finally { activeCovers--; }
+    },
+    onMetadata: entry => { shown.push(entry.path); if (shown.length === entries.length) allMetadata.resolve(); },
+    onCover: () => {},
   });
-  await otherDone.promise;
-  expect(started).toEqual([entries[3].path, entries[4].path, entries[0].path, entries[1].path, entries[2].path]);
-  expect(shown).toEqual([entries[4].path, entries[0].path, entries[1].path, entries[2].path]);
-  expect(peak).toBe(2);
-  slow.resolve();
+  await allMetadata.promise;
+  expect(metadataStarted).toEqual(order);
+  expect(shown).toEqual(order);
+  expect(coverStarted).toEqual(order.slice(0, 2));
+  expect(activeCovers).toBe(2);
+  expect(peakMetadata).toBe(2);
+  slowCovers.resolve();
   await job;
-  expect(active).toBe(0);
-  expect(shown).toHaveLength(5);
+  expect(coverStarted).toEqual(order);
+  expect(peakCovers).toBe(2);
+});
+
+test("两个画质槽位都阻塞时，全部封面仍独立完成", async () => {
+  const cached = previews().map(item => ({ ...item, metadata: { ...metadata, found: false }, cover: "" }));
+  const slowMetadata = Promise.withResolvers<void>();
+  const allCovers = Promise.withResolvers<void>();
+  const metadataStarted: string[] = [], covers: string[] = [];
+  const job = loadDirectoryVideoPreviews(entries,new AbortController().signal,{
+    loadCached: async () => cached, onCached: () => {},
+    concurrency: 2,
+    generateMetadata: async entry => { metadataStarted.push(entry.path); await slowMetadata.promise; return metadata; },
+    generateCover: async () => "cover",
+    onMetadata: () => {},
+    onCover: entry => { covers.push(entry.path); if (covers.length === entries.length) allCovers.resolve(); },
+  });
+  await allCovers.promise;
+  expect(covers).toEqual(entries.map(entry => entry.path));
+  expect(metadataStarted).toEqual(entries.slice(0,2).map(entry=>entry.path));
+  slowMetadata.resolve();
+  await job;
+  expect(metadataStarted).toEqual(entries.map(entry=>entry.path));
 });
 
 test("目录切换后丢弃缓存读取结果，不启动补图", async () => {

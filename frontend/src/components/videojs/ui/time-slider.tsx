@@ -7,12 +7,13 @@ import '../styles/video/theme.css';
 import '../styles/popups.css';
 import '../styles/sliders.css';
 import type { SliderPreviewOverflow } from '@videojs/core';
-import { Slider as SliderPrimitive, TimeSlider as TimeSliderPrimitive } from '@videojs/react';
+import { Slider as SliderPrimitive, TimeSlider as TimeSliderPrimitive, usePlayer } from '@videojs/react';
+import { selectBuffer, selectTime } from '@videojs/core/dom';
 import { SpinnerIcon as SpinnerIconPrimitive } from '@videojs/react/icons';
 import { useEffect, type CSSProperties } from 'react';
-import { getTimeSliderFillOverride } from '@/lib/time-slider-progress';
+import { getTimeSliderBufferRanges, getTimeSliderFillOverride } from '@/lib/time-slider-progress';
 
-import { SliderBuffer, SliderFill, SliderThumb, SliderTrack } from '@/components/videojs/ui/slider';
+import { SliderFill, SliderThumb, SliderTrack } from '@/components/videojs/ui/slider';
 import { cn, resolveClassName } from '@/lib/resolve-class-name';
 
 export interface TimeSliderProps extends Omit<TimeSliderPrimitive.RootProps, 'children' | 'onProgress'> {
@@ -34,6 +35,9 @@ export function TimeSlider({
   onProgress,
   ...props
 }: TimeSliderProps = {}) {
+  // Video.js 的 buffer feature 已按 progress 等媒体事件同步真实 TimeRanges。
+  const buffered = usePlayer(state => selectBuffer(state)?.buffered);
+  const duration = usePlayer(state => selectTime(state)?.duration ?? 0);
   return (
     <TimeSliderPrimitive.Root
       className={(state) => cn('media-slider', 'media-time-slider', resolveClassName(className, state))}
@@ -50,10 +54,15 @@ export function TimeSlider({
     >
       <TimeSliderPrimitive.Chapters
         className={'media-time-slider-chapters'}
-        renderChapter={(props) => (
+        renderChapter={(props, chapter) => (
           <div className={'media-time-slider-chapter'} {...props}>
             <TimeSliderPrimitive.Track render={<SliderTrack />} className={'media-time-slider-chapter-track'}>
-              <TimeSliderPrimitive.Buffer render={<SliderBuffer />} className={'media-time-slider-chapter-layer'} />
+              {getTimeSliderBufferRanges(buffered ?? [], duration, chapter.start, chapter.end).map((range, index) => (
+                <div key={index} aria-hidden="true" className="media-time-slider-buffer-range" style={{
+                  '--media-buffer-range-start': range.start + '%',
+                  '--media-buffer-range-end': range.end + '%',
+                } as CSSProperties} />
+              ))}
               <TimeSliderPrimitive.Fill render={<SliderFill />} className={'media-time-slider-chapter-layer'} />
             </TimeSliderPrimitive.Track>
           </div>
