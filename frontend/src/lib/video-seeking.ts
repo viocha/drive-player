@@ -9,20 +9,34 @@ type SeekTarget = { position: number; precise: boolean };
 export const VIDEO_SEEK_COMPLETE_EVENT = "drive-video-seek-complete";
 export const VIDEO_SEEK_STATE_EVENT = "drive-video-seek-state";
 
-// 一次只解码一个位置；输入只覆盖待处理目标，已完成的画面先呈现再追赶最新位置。
+const PREVIEW_STALE_MS = 500;
+const PREVIEW_STALE_DISTANCE = 5;
+const FRAME_CALLBACK_TIMEOUT_MS = 150;
+
+// 一次只解码一个位置；正常情况下先呈现画面，过时且缓慢的预览则让位于最新目标。
 export function createVideoSeekController(video: SeekMedia, options: {
   onChange: (state: VideoSeekState) => void;
   requestFrame?: typeof requestAnimationFrame;
   cancelFrame?: typeof cancelAnimationFrame;
+  now?: () => number;
+  scheduleTimeout?: (callback: () => void, delay: number) => () => void;
 }) {
   const requestFrame = options.requestFrame ?? requestAnimationFrame;
   const cancelFrame = options.cancelFrame ?? cancelAnimationFrame;
+  const now = options.now ?? (() => performance.now());
+  const scheduleTimeout = options.scheduleTimeout ?? ((callback, delay) => {
+    const timer = setTimeout(callback, delay);
+    return () => clearTimeout(timer);
+  });
   let pending: SeekTarget | null = null;
   let active: SeekTarget | null = null;
   let frameReady = false;
   let seekReady = false;
   let frameCallback: number | null = null;
   let paintCallback: number | null = null;
+  let cancelPreviewDeadline: (() => void) | null = null;
+  let cancelFrameDeadline: (() => void) | null = null;
+  let seekStartedAt = 0;
   let scrubbing = false;
   let playbackPaused: boolean | null = null;
   let disposed = false;
@@ -38,7 +52,17 @@ export function createVideoSeekController(video: SeekMedia, options: {
       notify();
     }
   };
+  const clearPreviewDeadline = () => {
+    cancelPreviewDeadline?.();
+    cancelPreviewDeadline = null;
+  };
+  const clearFrameDeadline = () => {
+    cancelFrameDeadline?.();
+    cancelFrameDeadline = null;
+  };
   const cancelCallbacks = () => {
+    clearPreviewDeadline();
+    clearFrameDeadline();
     if (frameCallback !== null) video.cancelVideoFrameCallback?.(frameCallback);
     if (paintCallback !== null) cancelFrame(paintCallback);
     frameCallback = null;
@@ -47,6 +71,8 @@ export function createVideoSeekController(video: SeekMedia, options: {
 
   const finishFrame = () => {
     if (!active || !seekReady || !frameReady || paintCallback !== null) return;
+    clearPreviewDeadline();
+    clearFrameDeadline();
     const target = active;
     paintCallback = requestFrame(() => {
       if (active !== target) return;
@@ -54,6 +80,40 @@ export function createVideoSeekController(video: SeekMedia, options: {
       active = null;
       pump();
     });
+  };
+  // 已完成定位、已有可显示数据却迟迟没有帧通知时，允许下一次绘制继续。
+  const scheduleFrameFallback = () => {
+    if (!active || !seekReady || frameReady || cancelFrameDeadline || video.seeking) return;
+    const target = active;
+    cancelFrameDeadline = scheduleTimeout(() => {
+      cancelFrameDeadline = null;
+      if (disposed || active !== target || !seekReady || frameReady || video.seeking) return;
+      if (video.readyState < 2) return;
+      if (frameCallback !== null) video.cancelVideoFrameCallback?.(frameCallback);
+      frameCallback = null;
+      frameReady = true;
+      finishFrame();
+    }, FRAME_CALLBACK_TIMEOUT_MS);
+  };
+  // 不因每次手指移动而取消下载；只有旧定位超过等待预算、且新目标明显偏离时才抢占。
+  const refreshPreviewDeadline = () => {
+    clearPreviewDeadline();
+    if (!scrubbing || !active || !pending || pending.precise ||
+        Math.abs(pending.position - active.position) < PREVIEW_STALE_DISTANCE ||
+        (seekReady && (frameReady || video.readyState >= 2))) return;
+    const target = active;
+    const catchUp = () => {
+      cancelPreviewDeadline = null;
+      if (disposed || active !== target || !scrubbing || !pending || pending.precise ||
+          Math.abs(pending.position - target.position) < PREVIEW_STALE_DISTANCE ||
+          (seekReady && (frameReady || video.readyState >= 2))) return;
+      cancelCallbacks();
+      active = null;
+      pump(true);
+    };
+    const remaining = PREVIEW_STALE_MS - (now() - seekStartedAt);
+    if (remaining <= 0) catchUp();
+    else cancelPreviewDeadline = scheduleTimeout(catchUp, remaining);
   };
   const watchFrame = () => {
     if (!video.requestVideoFrameCallback) return;
@@ -86,6 +146,7 @@ export function createVideoSeekController(video: SeekMedia, options: {
       return;
     }
     active = next;
+    seekStartedAt = now();
     frameReady = !video.requestVideoFrameCallback;
     seekReady = false;
     watchFrame();
@@ -107,6 +168,7 @@ export function createVideoSeekController(video: SeekMedia, options: {
     pending = { position, precise };
     notify();
     pump(immediate);
+    refreshPreviewDeadline();
   };
   const onSeeking = () => {
     if (!active && !pending) position = video.currentTime;
@@ -118,6 +180,12 @@ export function createVideoSeekController(video: SeekMedia, options: {
     seekReady = true;
     notify();
     finishFrame();
+    scheduleFrameFallback();
+    refreshPreviewDeadline();
+  };
+  const onDataReady = () => {
+    scheduleFrameFallback();
+    refreshPreviewDeadline();
   };
   const onMetadata = () => {
     if (!pending || paintCallback !== null) return;
@@ -137,6 +205,8 @@ export function createVideoSeekController(video: SeekMedia, options: {
   video.addEventListener("seeking", onSeeking);
   video.addEventListener("seeked", onSeeked);
   video.addEventListener("loadedmetadata", onMetadata);
+  video.addEventListener("loadeddata", onDataReady);
+  video.addEventListener("canplay", onDataReady);
   video.addEventListener("emptied", reset);
   video.addEventListener("error", reset);
 
@@ -181,6 +251,8 @@ export function createVideoSeekController(video: SeekMedia, options: {
       video.removeEventListener("seeking", onSeeking);
       video.removeEventListener("seeked", onSeeked);
       video.removeEventListener("loadedmetadata", onMetadata);
+      video.removeEventListener("loadeddata", onDataReady);
+      video.removeEventListener("canplay", onDataReady);
       video.removeEventListener("emptied", reset);
       video.removeEventListener("error", reset);
     },

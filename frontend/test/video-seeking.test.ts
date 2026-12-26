@@ -4,6 +4,8 @@ import { createVideoSeekController, type VideoSeekState } from "../src/lib/video
 function fixture({ frameCallback = true, fastSeek = false, fastSeekRounds = true } = {}) {
   const paints = new Map<number, FrameRequestCallback>();
   const frames = new Map<number, VideoFrameRequestCallback>();
+  const timers = new Map<number, { at: number; callback: () => void }>();
+  let clock = 0;
   const writes: Array<{ position: number; precise: boolean }> = [];
   const states: VideoSeekState[] = [];
   let id = 0;
@@ -27,6 +29,12 @@ function fixture({ frameCallback = true, fastSeek = false, fastSeekRounds = true
     onChange: (state) => states.push(state),
     requestFrame: (callback) => { paints.set(++id, callback); return id; },
     cancelFrame: (key) => { paints.delete(key); },
+    now: () => clock,
+    scheduleTimeout: (callback, delay) => {
+      const key = ++id;
+      timers.set(key, { at: clock + delay, callback });
+      return () => { timers.delete(key); };
+    },
   });
   const present = (time = position) => {
     for (const [key, callback] of Array.from(frames)) {
@@ -37,7 +45,18 @@ function fixture({ frameCallback = true, fastSeek = false, fastSeekRounds = true
   const seeked = () => { video.seeking = false; video.dispatchEvent(new Event("seeked")); };
   const paint = () => { for (const [key, callback] of Array.from(paints)) { paints.delete(key); callback(0); } };
   const finish = () => { seeked(); present(); paint(); };
-  return { controller, video: media, writes, states, frames, paints, present, seeked, paint, finish };
+  const advance = (ms: number) => {
+    const end = clock + ms;
+    while (true) {
+      const next = Array.from(timers).filter(([, item]) => item.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) break;
+      timers.delete(next[0]);
+      clock = next[1].at;
+      next[1].callback();
+    }
+    clock = end;
+  };
+  return { controller, video: media, writes, states, frames, paints, timers, advance, present, seeked, paint, finish };
 }
 
 test("粗定位尚未完成时，currentTime 已等于目标也必须提交精确定位", () => {
@@ -207,4 +226,109 @@ test("没有视频帧 API 时使用 seeked 与绘制周期，来源切换清理�
   f.controller.destroy();
   f.video.dispatchEvent(new Event("seeked"));
   expect(f.writes).toHaveLength(2);
+});
+
+test("慢预览在预算内保留，预算用尽后只追赶最新目标", () => {
+  const f = fixture();
+  f.controller.beginScrub();
+  f.controller.preview(10);
+  f.advance(100);
+  f.controller.preview(30);
+  f.advance(100);
+  f.controller.preview(50);
+  f.advance(299);
+  expect(f.writes.map((item) => item.position)).toEqual([10]);
+  f.advance(1);
+  expect(f.writes.map((item) => item.position)).toEqual([10, 50]);
+  expect(f.frames.size).toBe(1);
+  f.advance(100);
+  f.controller.preview(80);
+  f.advance(399);
+  expect(f.writes).toHaveLength(2);
+  f.advance(1);
+  expect(f.writes.map((item) => item.position)).toEqual([10, 50, 80]);
+  f.controller.endScrub();
+  expect(f.writes.at(-1)).toEqual({ position: 80, precise: true });
+  f.finish();
+  expect(f.video.paused).toBe(false);
+  expect(f.timers.size).toBe(0);
+  f.controller.destroy();
+});
+
+test("旧位置已解码时保留一次绘制，不因新目标取消画面", () => {
+  const f = fixture();
+  f.controller.beginScrub();
+  f.controller.preview(10);
+  f.controller.preview(50);
+  f.advance(490);
+  f.seeked();
+  f.present();
+  f.advance(100);
+  expect(f.writes.map((item) => item.position)).toEqual([10]);
+  f.paint();
+  expect(f.writes.map((item) => item.position)).toEqual([10, 50]);
+  f.controller.destroy();
+  expect(f.timers.size).toBe(0);
+});
+
+test("小幅抖动不抢占；手指停止后排队的大幅目标仍可追赶", () => {
+  const f = fixture();
+  f.controller.beginScrub();
+  f.controller.preview(10);
+  f.controller.preview(14.99);
+  f.advance(1000);
+  expect(f.writes).toHaveLength(1);
+  f.controller.preview(15);
+  expect(f.writes.map((item) => item.position)).toEqual([10, 15]);
+  f.controller.destroy();
+  expect(f.timers.size).toBe(0);
+});
+
+test("seeked 后帧回调缺失，已具备数据时在超时后继续绘制并追赶", () => {
+  const f = fixture();
+  f.controller.beginScrub();
+  f.controller.preview(10);
+  f.controller.preview(40);
+  f.seeked();
+  f.advance(149);
+  f.paint();
+  expect(f.writes).toHaveLength(1);
+  f.advance(1);
+  expect(f.frames.size).toBe(0);
+  f.paint();
+  expect(f.writes.map((item) => item.position)).toEqual([10, 40]);
+  f.controller.destroy();
+});
+
+test("精确定位回调缺失时不提前报告缺少数据的画面；数据就绪后恢复原播放", () => {
+  const f = fixture();
+  f.controller.beginScrub();
+  f.controller.preview(15);
+  f.controller.endScrub();
+  f.video.readyState = 1;
+  f.seeked();
+  f.advance(500);
+  f.paint();
+  expect(f.controller.pending).toBe(true);
+  expect(f.video.paused).toBe(true);
+  f.video.readyState = 2;
+  f.video.dispatchEvent(new Event("loadeddata"));
+  f.advance(150);
+  f.paint();
+  expect(f.controller.pending).toBe(false);
+  expect(f.video.paused).toBe(false);
+  f.controller.destroy();
+  expect(f.timers.size).toBe(0);
+});
+
+test("来源切换清理所有预览计时器，旧目标不会在新视频执行", () => {
+  const f = fixture();
+  f.controller.beginScrub();
+  f.controller.preview(10);
+  f.controller.preview(50);
+  f.video.dispatchEvent(new Event("emptied"));
+  f.advance(1000);
+  expect(f.writes.map((item) => item.position)).toEqual([10]);
+  expect(f.timers.size).toBe(0);
+  f.controller.destroy();
 });
