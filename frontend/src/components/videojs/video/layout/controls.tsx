@@ -4,12 +4,9 @@ import { PanelRight } from 'lucide-react';
 import { FullscreenEnterIcon, FullscreenExitIcon } from '@videojs/react/icons';
 import { Button } from '@/components/videojs/ui/button';
 
-import { AirPlayButton } from '@/components/videojs/ui/airplay-button';
 import { ButtonTooltip } from '@/components/videojs/ui/button-tooltip';
 import { CaptionsButton } from '@/components/videojs/ui/captions-button';
-import { CastButton } from '@/components/videojs/ui/cast-button';
 import { FullscreenButton } from '@/components/videojs/ui/fullscreen-button';
-import { PiPButton } from '@/components/videojs/ui/pip-button';
 import { PlayButton } from '@/components/videojs/ui/play-button';
 import { TimeSlider } from '@/components/videojs/ui/time-slider';
 import { VolumePopover } from '@/components/videojs/ui/volume-popover';
@@ -24,6 +21,7 @@ export interface DefaultVideoControlsProps {
   onTimeSliderProgress?: (progress: { position: number; duration: number; dragging: boolean }) => void;
   touchVisible?: boolean | null;
   mobile?: boolean;
+  showRemainingTime?: boolean;
 }
 
 function NativeFullscreenControl({ active, onToggle }: { active: boolean; onToggle: () => void }) {
@@ -46,7 +44,7 @@ function SidePanelControl({ active, onToggle }: { active: boolean; onToggle: () 
   </ButtonTooltip>;
 }
 
-export function DefaultVideoControls({ renderThumbnail, nativeFullscreen, sidePanelControl, onTimeSliderProgress, touchVisible, mobile = false }: DefaultVideoControlsProps = {}) {
+export function DefaultVideoControls({ renderThumbnail, nativeFullscreen, sidePanelControl, onTimeSliderProgress, touchVisible, mobile = false, showRemainingTime = false }: DefaultVideoControlsProps = {}) {
   const fullscreenControl = nativeFullscreen ? <NativeFullscreenControl {...nativeFullscreen} /> : <ButtonTooltip side="top"><FullscreenButton /></ButtonTooltip>;
   const visible = (state: { visible: boolean; userActive: boolean }) => touchVisible ?? (state.visible && (!mobile || state.userActive));
   return (
@@ -64,7 +62,7 @@ export function DefaultVideoControls({ renderThumbnail, nativeFullscreen, sidePa
             <Controls.Group className={'video-time-slider-group'}>
               <Time.Value className={cn('media-time-value', 'video-time-value')} type="current" />
               <TimeSlider renderThumbnail={renderThumbnail} onProgress={onTimeSliderProgress} />
-              <Time.Value className={cn('media-time-toggle', 'video-time-value')} type="remaining" toggle />
+              <Time.Value className={cn('media-time-value', 'video-time-value')} type={showRemainingTime ? 'remaining' : 'duration'} />
             </Controls.Group>
 
             <ButtonTooltip side="top">
@@ -75,15 +73,6 @@ export function DefaultVideoControls({ renderThumbnail, nativeFullscreen, sidePa
           </Controls.Group>
 
           <Controls.Group className={'video-controls-secondary'}>
-            <ButtonTooltip side="top">
-              <CastButton />
-            </ButtonTooltip>
-            <ButtonTooltip side="top">
-              <AirPlayButton />
-            </ButtonTooltip>
-            <ButtonTooltip side="top">
-              <PiPButton />
-            </ButtonTooltip>
             {!mobile && fullscreenControl}
             {sidePanelControl && <SidePanelControl {...sidePanelControl} />}
           </Controls.Group>

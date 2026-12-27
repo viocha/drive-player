@@ -348,6 +348,23 @@ body:has([data-cover-preview-popup]) #root :is([data-cover-preview-trigger], [da
   max-height: none;
 }
 
+/* 播放输出操作沿用设置菜单的条目外观，暂不可用的投屏保留禁用状态。 */
+.drive-video-skin .media-output-menu-item {
+  justify-content: flex-start;
+  width: 100%;
+}
+.drive-video-skin .media-output-menu-item[data-availability="unavailable"]:not([hidden]) {
+  display: flex;
+}
+
+/* 初次打开和恢复播放位置时直接更新控件状态；其他时候保留原有过渡。 */
+.video-player-frame[data-restoring-playback] .media-play-button .media-button-icon,
+.video-player-frame[data-restoring-playback] .media-time-slider,
+.video-player-frame[data-restoring-playback] .media-time-slider-thumb,
+.video-player-frame[data-restoring-playback] .media-time-slider-thumb::after {
+  transition: none;
+}
+
 /* 缓冲时只显示加载动画，不对正在显示的视频画面添加任何遮挡。 */
 .video-player-frame .drive-video-skin .media-buffering-indicator::before {
   background: transparent;

@@ -92,6 +92,7 @@ import { loadDirectoryVideoPreviews } from "@/lib/directory-video-previews";
 import { withCancellableRequest, withTimeout } from "@/lib/abortable-task";
 import { driveVideoFeatures } from "@/lib/video-features";
 import { VIDEO_SEEK_COMPLETE_EVENT, videoSeekControllers } from "@/lib/video-seeking";
+import { waitForInitialPlaybackMotion } from "@/lib/initial-playback-motion";
 import { formatPlayerTime } from "@/lib/player-time";
 import { FullscreenHUD, type FullscreenHUDHandle } from "@/components/fullscreen-hud";
 import { VideoDataCacheSettings } from "@/components/video-data-cache-settings";
@@ -576,6 +577,7 @@ function VideoPlayer({
   isMobile,
   mobileLongPressRate,
   defaultMuted,
+  showRemainingTime,
   titleLines,
   fullscreenHUDEnabled,
   fullscreenHUDSideOffsetPX,
@@ -592,6 +594,7 @@ function VideoPlayer({
   isMobile: boolean;
   mobileLongPressRate: number;
   defaultMuted: boolean;
+  showRemainingTime: boolean;
   titleLines: number;
   fullscreenHUDEnabled: boolean;
   fullscreenHUDSideOffsetPX: number;
@@ -625,6 +628,7 @@ function VideoPlayer({
   const [switchingVideoPath, setSwitchingVideoPath] = useState<string | null>(null);
   const hudRef = useRef<FullscreenHUDHandle | null>(null);
   const [videoDuration, setVideoDuration] = useState(0);
+  const [motionReadySource, setMotionReadySource] = useState<string | null>(null);
   const setHUDProgress = useCallback((progress: { position: number; duration: number }) => hudRef.current?.updateProgress(progress), []);
   const [videoSnapshots, setVideoSnapshots] = useState<VideoSnapshot[]>([]);
   const [videoSnapshotsLoading, setVideoSnapshotsLoading] = useState(true);
@@ -654,6 +658,13 @@ function VideoPlayer({
     if (!isAndroid) return null;
     return (window as Window & { wails?: AndroidPlayerBridge }).wails ?? null;
   }, [isAndroid]);
+
+  useLayoutEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    setMotionReadySource(null);
+    return waitForInitialPlaybackMotion(video, new URL(src, document.baseURI).href, () => setMotionReadySource(src));
+  }, [src]);
 
   useLayoutEffect(() => {
     const video = videoRef.current;
@@ -1371,12 +1382,14 @@ function VideoPlayer({
     <div className={`video-player-layout${isMobile ? " video-player-layout--mobile" : " video-player-layout--desktop"}`}>
       <div
         ref={frameRef}
+        data-restoring-playback={motionReadySource !== src ? "" : undefined}
         className={`video-player-frame${isAndroid ? " video-player-frame--android" : ""}${nativeFullscreen ? " video-player-frame--fullscreen" : ""}`}
       >
         <Player>
           <DriveVideoSkin
             nativeFullscreen={isAndroid ? { active: nativeFullscreen, onToggle: toggleAndroidFullscreen } : undefined}
             mobile={isMobile}
+            showRemainingTime={showRemainingTime}
             onTimeSliderProgress={syncHUDWithTimeSlider}
             sidePanel={fullscreenActive ? (
               <VideoPlayerSidebar
@@ -1882,6 +1895,7 @@ function App() {
   const [fullscreenHUDSideOffsetInput, setFullscreenHUDSideOffsetInput] = useState("0");
   const [fullscreenHUDToggleSaving, setFullscreenHUDToggleSaving] = useState(false);
   const [defaultMutedSaving, setDefaultMutedSaving] = useState(false);
+  const [remainingTimeSaving, setRemainingTimeSaving] = useState(false);
   const directoryRequestId = useRef(0);
   const openContextMenuPath = useRef("");
   const coverPreviewRef = useRef<VideoCoverPreviewHandle>(null);
@@ -2843,6 +2857,18 @@ function App() {
     }
   };
 
+  const saveShowRemainingTime = async (show: boolean) => {
+    if (!state || remainingTimeSaving || show === state.showRemainingTime) return;
+    setRemainingTimeSaving(true);
+    try {
+      setState(await AppService.SetShowRemainingTime(show));
+    } catch (err) {
+      toast.add({ title: "保存失败", description: errorMessage(err), type: "error" });
+    } finally {
+      setRemainingTimeSaving(false);
+    }
+  };
+
   const saveMobileLongPressRate = async () => {
     if (!state) return;
     const rate = Number.parseFloat(mobileLongPressRateInput);
@@ -3372,6 +3398,28 @@ function App() {
                     />
                   </div>
                   <Separator />
+                  <div className="flex w-full items-center gap-4">
+                    <Label htmlFor="progress-time-display" className="flex-1">进度条右侧时间</Label>
+                    <Select
+                      items={[{ value: "duration", label: "总时长" }, { value: "remaining", label: "剩余时长" }]}
+                      value={state.showRemainingTime ? "remaining" : "duration"}
+                      disabled={remainingTimeSaving}
+                      onValueChange={(value) => {
+                        if (value === "duration" || value === "remaining") void saveShowRemainingTime(value === "remaining");
+                      }}
+                    >
+                      <SelectTrigger id="progress-time-display" className="w-28">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent align="end" alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          <SelectItem value="duration">总时长</SelectItem>
+                          <SelectItem value="remaining">剩余时长</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Separator />
                   <div className="grid max-w-xs gap-2">
                     <Label htmlFor="mobile-long-press-rate">长按倍速</Label>
                     <Input
@@ -3756,6 +3804,7 @@ function App() {
                 isMobile={isMobile}
                 mobileLongPressRate={state.mobileLongPressRate}
                 defaultMuted={state.defaultMuted}
+                showRemainingTime={state.showRemainingTime}
                 titleLines={state.titleLines}
                 fullscreenHUDEnabled={state.fullscreenHudEnabled}
                 fullscreenHUDSideOffsetPX={state.fullscreenHudSideOffsetPx}

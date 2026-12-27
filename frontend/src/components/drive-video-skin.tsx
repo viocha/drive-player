@@ -35,6 +35,7 @@ export type DriveVideoSkinProps = PropsWithChildren<{
     onToggle: () => void;
   };
   mobile?: boolean;
+  showRemainingTime?: boolean;
 }>;
 
 export function DriveVideoSkin({
@@ -43,6 +44,7 @@ export function DriveVideoSkin({
   style,
   nativeFullscreen,
   mobile = false,
+  showRemainingTime = false,
   onTimeSliderProgress,
   sidePanel,
   sidePanelControl,
@@ -213,6 +215,7 @@ export function DriveVideoSkin({
           onTimeSliderProgress={onTimeSliderProgress}
           touchVisible={mobile ? pausedTouchControlsVisible : null}
           mobile={mobile}
+          showRemainingTime={showRemainingTime}
         />
         <Hotkey target="document" keys="Space" action="togglePaused" />
         <Hotkey target="document" keys="k" action="togglePaused" />

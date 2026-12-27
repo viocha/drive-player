@@ -80,6 +80,7 @@ type AppState struct {
 	FullscreenHUDSideOffsetPX           int                  `json:"fullscreenHudSideOffsetPx"`
 	MobileLongPressRate                 float64              `json:"mobileLongPressRate"`
 	DefaultMuted                        bool                 `json:"defaultMuted"`
+	ShowRemainingTime                   bool                 `json:"showRemainingTime"`
 	StorageDirectory                    string               `json:"storageDirectory"`
 	ConfigPath                          string               `json:"configPath"`
 	VideoMetadataDirectory              string               `json:"videoMetadataDirectory"`
@@ -126,6 +127,7 @@ type diskConfig struct {
 	FullscreenHUDSideOffsetPX           int             `json:"fullscreenHudSideOffsetPx"`
 	MobileLongPressRate                 float64         `json:"mobileLongPressRate"`
 	DefaultMuted                        bool            `json:"defaultMuted"`
+	ShowRemainingTime                   bool            `json:"showRemainingTime"`
 }
 
 type AppService struct {
@@ -337,6 +339,7 @@ func (s *AppService) GetState() AppState {
 		FullscreenHUDSideOffsetPX:           s.config.FullscreenHUDSideOffsetPX,
 		MobileLongPressRate:                 s.config.MobileLongPressRate,
 		DefaultMuted:                        s.config.DefaultMuted,
+		ShowRemainingTime:                   s.config.ShowRemainingTime,
 		StorageDirectory:                    storageDirectory,
 		ConfigPath:                          s.configPath,
 		VideoMetadataDirectory:              filepath.Join(storageDirectory, "video-metadata"),
@@ -822,6 +825,21 @@ func (s *AppService) SetDefaultMuted(muted bool) (AppState, error) {
 	s.mu.Lock()
 	previous := s.config
 	s.config.DefaultMuted = muted
+	config := s.config
+	s.mu.Unlock()
+	if err := s.saveConfig(config); err != nil {
+		s.mu.Lock()
+		s.config = previous
+		s.mu.Unlock()
+		return AppState{}, err
+	}
+	return s.GetState(), nil
+}
+
+func (s *AppService) SetShowRemainingTime(show bool) (AppState, error) {
+	s.mu.Lock()
+	previous := s.config
+	s.config.ShowRemainingTime = show
 	config := s.config
 	s.mu.Unlock()
 	if err := s.saveConfig(config); err != nil {
