@@ -50,6 +50,7 @@ export function DriveVideoSkin({
   sidePanelControl,
 }: DriveVideoSkinProps): ReactNode {
   const sidePanelOpen = sidePanelControl?.active === true;
+  const usesNativeFullscreen = Boolean(nativeFullscreen);
   const player = usePlayer() as AnyPlayerStore;
   const controls = usePlayer(selectControls);
   const playback = usePlayer(selectPlayback);
@@ -139,23 +140,28 @@ export function DriveVideoSkin({
           if (nextVisible) {
             restartControlsIdle(container);
           } else if (currentControls.userActive) {
-            currentControls.toggleControls();
+            currentControls.toggleControls(false);
           }
           return;
         }
-        currentControls.toggleControls();
+        // 速览期间媒体可能临时暂停，原生 controlsVisible 与移动端实际显示状态不同。
+        if (mobile) {
+          currentControls.toggleControls(!(currentControls.controlsVisible && currentControls.userActive));
+        } else {
+          currentControls.toggleControls();
+        }
       },
     }));
     addAction("tap", "togglePaused", undefined, "mouse", "center");
     addAction("doubletap", "seekStep", -SEEK_TIME);
-    addAction("doubletap", nativeFullscreen ? "togglePaused" : "toggleFullscreen");
+    addAction("doubletap", usesNativeFullscreen ? "togglePaused" : "toggleFullscreen");
     addAction("doubletap", "seekStep", SEEK_TIME);
 
     return () => {
       cleanups.forEach((cleanup) => cleanup());
       recognizer.reset();
     };
-  }, [container, mobile, nativeFullscreen, player]);
+  }, [container, mobile, usesNativeFullscreen, player]);
 
   useEffect(() => {
     const paused = playback?.paused ?? false;

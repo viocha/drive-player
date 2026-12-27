@@ -3397,27 +3397,14 @@ function App() {
                       onCheckedChange={(checked) => void saveDefaultMuted(checked)}
                     />
                   </div>
-                  <Separator />
-                  <div className="flex w-full items-center gap-4">
-                    <Label htmlFor="progress-time-display" className="flex-1">进度条右侧时间</Label>
-                    <Select
-                      items={[{ value: "duration", label: "总时长" }, { value: "remaining", label: "剩余时长" }]}
-                      value={state.showRemainingTime ? "remaining" : "duration"}
+                  <div className="flex w-full items-center">
+                    <Label htmlFor="progress-time-display" className="flex-1 cursor-pointer self-stretch pr-4">进度条显示剩余时间</Label>
+                    <Switch
+                      id="progress-time-display"
+                      checked={state.showRemainingTime}
                       disabled={remainingTimeSaving}
-                      onValueChange={(value) => {
-                        if (value === "duration" || value === "remaining") void saveShowRemainingTime(value === "remaining");
-                      }}
-                    >
-                      <SelectTrigger id="progress-time-display" className="w-28">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent align="end" alignItemWithTrigger={false}>
-                        <SelectGroup>
-                          <SelectItem value="duration">总时长</SelectItem>
-                          <SelectItem value="remaining">剩余时长</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
+                      onCheckedChange={(checked) => void saveShowRemainingTime(checked)}
+                    />
                   </div>
                   <Separator />
                   <div className="grid max-w-xs gap-2">
