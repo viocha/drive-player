@@ -1,4 +1,4 @@
-type SeekMedia = Pick<HTMLVideoElement, "currentTime" | "duration" | "seeking" | "readyState" | "paused" | "pause" | "play" | "addEventListener" | "removeEventListener"> & {
+type SeekMedia = Pick<HTMLVideoElement, "currentTime" | "duration" | "ended" | "seeking" | "readyState" | "paused" | "pause" | "play" | "addEventListener" | "removeEventListener"> & {
   fastSeek?: (position: number) => void;
   requestVideoFrameCallback?: HTMLVideoElement["requestVideoFrameCallback"];
   cancelVideoFrameCallback?: HTMLVideoElement["cancelVideoFrameCallback"];
@@ -43,11 +43,14 @@ export function createVideoSeekController(video: SeekMedia, options: {
   let position = video.currentTime;
   const completions: Array<(position: number) => void> = [];
 
+  const atEnd = (time: number) => Number.isFinite(video.duration) && video.duration > 0 && time >= video.duration;
   const notify = () => options.onChange({ position, pending: Boolean(active || pending || video.seeking), scrubbing });
   const settle = () => {
     for (const resolve of completions.splice(0)) resolve(video.currentTime);
     if (!scrubbing && playbackPaused !== null) {
-      if (!playbackPaused) void video.play().catch(() => notify());
+      // 到达末尾时调用 play() 会从头播放，只有用户主动播放才允许重播。
+      if (video.ended || atEnd(video.currentTime)) video.pause();
+      else if (!playbackPaused) void video.play().catch(() => notify());
       playbackPaused = null;
       notify();
     }
@@ -141,7 +144,10 @@ export function createVideoSeekController(video: SeekMedia, options: {
       settle();
       return;
     }
-    if (!video.seeking && Math.abs(next.position - video.currentTime) < 0.005 && video.readyState >= 2) {
+    // 末尾精确定位不能被近似位置合并；已处于末尾时也无需等待不存在的新帧。
+    if (!video.seeking && (atEnd(next.position)
+      ? atEnd(video.currentTime)
+      : Math.abs(next.position - video.currentTime) < 0.005 && video.readyState >= 2)) {
       pump();
       return;
     }
@@ -178,6 +184,12 @@ export function createVideoSeekController(video: SeekMedia, options: {
     if (video.seeking) return;
     if (!active) { pump(); return; }
     seekReady = true;
+    // duration 是结束边界，定位完成后可能没有新的解码帧或 HAVE_CURRENT_DATA。
+    if (atEnd(active.position) && (video.ended || atEnd(video.currentTime))) {
+      if (frameCallback !== null) video.cancelVideoFrameCallback?.(frameCallback);
+      frameCallback = null;
+      frameReady = true;
+    }
     notify();
     finishFrame();
     scheduleFrameFallback();

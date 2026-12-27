@@ -12,14 +12,16 @@ function fixture({ frameCallback = true, fastSeek = false, fastSeekRounds = true
   let position = 0;
   const video = Object.assign(new EventTarget(), {
     duration: 120, seeking: false, readyState: 4, paused: false,
+    ended: false,
     pause() { this.paused = true; },
-    play() { this.paused = false; return Promise.resolve(); },
+    play() { if (this.ended) position = 0; this.paused = false; return Promise.resolve(); },
     ...(frameCallback ? {
       requestVideoFrameCallback(callback: VideoFrameRequestCallback) { frames.set(++id, callback); return id; },
       cancelVideoFrameCallback(key: number) { frames.delete(key); },
     } : {}),
     ...(fastSeek ? { fastSeek(next: number) { position = fastSeekRounds ? Math.floor(next / 10) * 10 : next; writes.push({ position, precise: false }); this.seeking = true; this.dispatchEvent(new Event("seeking")); } } : {}),
   });
+  Object.defineProperty(video, "ended", { get: () => position >= video.duration });
   Object.defineProperty(video, "currentTime", {
     get: () => position,
     set: (next: number) => { position = next; writes.push({ position, precise: true }); video.seeking = true; video.dispatchEvent(new Event("seeking")); },
@@ -330,5 +332,66 @@ test("来源切换清理所有预览计时器，旧目标不会在新视频执�
   f.advance(1000);
   expect(f.writes.map((item) => item.position)).toEqual([10]);
   expect(f.timers.size).toBe(0);
+  f.controller.destroy();
+});
+
+test("播放中拖到末尾保持暂停，缺少最后一帧也完成定位", () => {
+  const f = fixture({ fastSeek: true });
+  f.controller.beginScrub();
+  f.controller.preview(120);
+  f.controller.endScrub();
+  f.video.readyState = 1;
+  f.seeked();
+  f.paint();
+  expect(f.controller.pending).toBe(false);
+  expect(f.controller.playbackPaused).toBeNull();
+  expect(f.video.paused).toBe(true);
+  expect(f.video.currentTime).toBe(120);
+  expect(f.frames.size).toBe(0);
+  expect(f.timers.size).toBe(0);
+  // 主动播放才从头重播。
+  void f.video.play();
+  expect(f.video.currentTime).toBe(0);
+  expect(f.video.paused).toBe(false);
+  f.controller.destroy();
+});
+
+test("从末尾移回视频中间，仍按拖动前的状态恢复或暂停", () => {
+  const f = fixture();
+  f.controller.beginScrub();
+  f.controller.preview(120);
+  f.seeked();
+  f.paint();
+  f.controller.preview(60);
+  f.controller.endScrub();
+  f.finish();
+  expect(f.video.currentTime).toBe(60);
+  expect(f.video.paused).toBe(false);
+  f.video.pause();
+  f.controller.beginScrub();
+  f.controller.preview(120);
+  f.controller.endScrub();
+  f.seeked(); f.paint();
+  expect(f.video.paused).toBe(true);
+  f.controller.beginScrub();
+  f.controller.preview(90);
+  f.controller.endScrub();
+  f.finish();
+  expect(f.video.currentTime).toBe(90);
+  expect(f.video.paused).toBe(true);
+  f.controller.destroy();
+});
+
+test("靠近末尾时精确定位到 duration 不能被近似位置合并", () => {
+  const f = fixture();
+  f.video.currentTime = 119.998;
+  f.seeked();
+  f.controller.beginScrub();
+  f.controller.preview(120);
+  f.controller.endScrub();
+  expect(f.writes.at(-1)?.position).toBe(120);
+  f.seeked(); f.paint();
+  expect(f.video.currentTime).toBe(120);
+  expect(f.video.paused).toBe(true);
   f.controller.destroy();
 });

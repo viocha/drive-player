@@ -15,8 +15,6 @@ import {
   Pencil,
   Play,
   Plus,
-  RefreshCw,
-  Settings,
   Square,
   Trash2,
   X,
@@ -63,14 +61,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
@@ -88,6 +78,8 @@ import { DRIVE_VIDEO_CONTROLS_ACTIVITY_EVENT, DriveVideoSkin } from "@/component
 import { analyzeVideoMetadata, type VideoMediaMetadata } from "@/lib/video-metadata";
 import { cn } from "@/lib/utils";
 import { reconcileDirectoryEntries } from "@/lib/directory-refresh";
+import { normalizeFileSort, sortFileEntries, type FileSort } from "@/lib/file-sort";
+import { DirectoryHeader } from "@/components/directory-header";
 import { loadDirectoryVideoPreviews } from "@/lib/directory-video-previews";
 import { withCancellableRequest, withTimeout } from "@/lib/abortable-task";
 import { driveVideoFeatures } from "@/lib/video-features";
@@ -1896,6 +1888,7 @@ function App() {
   const [fullscreenHUDToggleSaving, setFullscreenHUDToggleSaving] = useState(false);
   const [defaultMutedSaving, setDefaultMutedSaving] = useState(false);
   const [remainingTimeSaving, setRemainingTimeSaving] = useState(false);
+  const fileSortSaveQueue = useRef<{ running: boolean; pending: FileSort | null }>({ running: false, pending: null });
   const directoryRequestId = useRef(0);
   const openContextMenuPath = useRef("");
   const coverPreviewRef = useRef<VideoCoverPreviewHandle>(null);
@@ -2958,11 +2951,37 @@ function App() {
   }, [accountDialogOpen, closeSettings, deleteDialogOpen, fileAction, goParentDirectory, isAndroid, showSettings, videoDialogOpen]);
 
   const pathParts = useMemo(() => breadcrumbs(currentPath), [currentPath]);
+  const fileSort = normalizeFileSort(state?.fileSort);
   const visibleEntries = useMemo(
-    () => entries.filter((entry) => entry.isDirectory || isVideo(entry)),
-    [entries],
+    () => sortFileEntries(entries.filter((entry) => entry.isDirectory || isVideo(entry)), fileSort),
+    [entries, fileSort],
   );
-  const directoryVideos = useMemo(() => entries.filter(isVideo), [entries]);
+  const directoryVideos = useMemo(() => visibleEntries.filter(isVideo), [visibleEntries]);
+  const saveFileSort = async (value: FileSort) => {
+    const queue = fileSortSaveQueue.current;
+    if (value === fileSort && !queue.running) return;
+    // 排序立即生效，保存串行执行并合并快速切换的目标，不禁用菜单。
+    setState(current => current ? { ...current, fileSort: value } : current);
+    queue.pending = value;
+    if (queue.running) return;
+    queue.running = true;
+    let saved = fileSort;
+    try {
+      while (queue.pending !== null) {
+        const next = queue.pending;
+        queue.pending = null;
+        try {
+          saved = normalizeFileSort((await AppService.SetFileSort(next)).fileSort);
+        } catch (error) {
+          if (queue.pending === null)
+            toast.add({ title: "保存失败", description: errorMessage(error), type: "error" });
+        }
+      }
+      setState(current => current && current.fileSort !== saved ? { ...current, fileSort: saved } : current);
+    } finally {
+      queue.running = false;
+    }
+  };
 
   if (restoringSession || !state) {
     return (
@@ -2973,7 +2992,6 @@ function App() {
   }
 
   const accounts = state.accounts ?? [];
-  const activeAccount = accounts.find((account) => account.id === state.activeAccountId) ?? null;
 
   if (!state.connected) {
     return (
@@ -3004,51 +3022,24 @@ function App() {
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <div className="truncate font-semibold">Drive Player</div>
-        </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <Select
-            items={accounts.map((account) => ({ value: account.id, label: account.name }))}
-            value={state.activeAccountId}
-            onValueChange={(value) => {
-              if (value) void switchWebDAVAccount(value);
-            }}
-          >
-            <SelectTrigger size="default" className="w-40" aria-label="网盘切换">
-              <SelectValue>{activeAccount?.name}</SelectValue>
-            </SelectTrigger>
-            <SelectContent
-              side="bottom"
-              align="start"
-              sideOffset={4}
-              alignItemWithTrigger={false}
-            >
-              <SelectGroup>
-                {accounts.map((account) => (
-                  <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <Button
-            className="px-2 text-xs sm:px-2.5 sm:text-sm"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setShowSettings(true);
-              refreshAccountBrowseStats();
-              void refreshVideoMetadataStats();
-              void refreshVideoSnapshotStats();
-              void refreshPlaybackProgressStats();
-            }}
-          >
-            <Settings />
-            设置
-          </Button>
-        </div>
-      </header>
+      <DirectoryHeader
+        isMobile={isMobile}
+        accounts={accounts}
+        activeAccountId={state.activeAccountId}
+        onAccountChange={(value) => void switchWebDAVAccount(value)}
+        fileSort={fileSort}
+        onFileSortChange={(value) => void saveFileSort(value)}
+        loading={loading}
+        refreshing={loading && visibleEntries.length > 0}
+        onRefresh={() => void loadDirectory(currentPath, true)}
+        onSettings={() => {
+          setShowSettings(true);
+          refreshAccountBrowseStats();
+          void refreshVideoMetadataStats();
+          void refreshVideoSnapshotStats();
+          void refreshPlaybackProgressStats();
+        }}
+      />
 
       <Separator />
 
@@ -3116,15 +3107,6 @@ function App() {
                       ))}
                     </BreadcrumbList>
                   </Breadcrumb>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    onClick={() => void loadDirectory(currentPath, true)}
-                    disabled={loading}
-                    aria-label="刷新目录"
-                  >
-                    <RefreshCw className={loading ? "animate-spin" : ""} />
-                  </Button>
                 </div>
               </div>
 

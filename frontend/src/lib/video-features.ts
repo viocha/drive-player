@@ -1,5 +1,6 @@
-import { playbackFeature, timeFeature, videoFeatures } from "@videojs/core/dom";
+import { controlsFeature, playbackFeature, timeFeature, videoFeatures } from "@videojs/core/dom";
 import { createVideoSeekController, VIDEO_SEEK_COMPLETE_EVENT, VIDEO_SEEK_STATE_EVENT, videoSeekControllers } from "./video-seeking";
+import { holdControlsUntilPlaybackProgress } from "./initial-controls";
 
 // 速览的临时暂停只控制解码器；按钮和快捷键使用用户选择的播放状态。
 const previewPlaybackFeature: typeof playbackFeature = {
@@ -70,4 +71,24 @@ const previewTimeFeature: typeof timeFeature = {
   },
 };
 
-export const driveVideoFeatures = videoFeatures.map((feature) => feature === timeFeature ? previewTimeFeature : feature === playbackFeature ? previewPlaybackFeature : feature);
+// 复用 Video.js 的控件锁，锁释放时由原有逻辑重新开启完整的空闲计时。
+const initialControlsFeature: typeof controlsFeature = {
+  ...controlsFeature,
+  attach(context) {
+    controlsFeature.attach?.(context);
+    const media = context.target.media;
+    if (!(media instanceof HTMLVideoElement)) return;
+    const cleanup = holdControlsUntilPlaybackProgress(
+      media,
+      () => context.get().requestControlsLock(),
+      () => context.get().toggleControls(true),
+    );
+    context.signal.addEventListener("abort", cleanup, { once: true });
+  },
+};
+
+export const driveVideoFeatures = videoFeatures.map((feature) =>
+  feature === timeFeature ? previewTimeFeature
+    : feature === playbackFeature ? previewPlaybackFeature
+      : feature === controlsFeature ? initialControlsFeature : feature,
+);

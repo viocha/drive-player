@@ -262,9 +262,50 @@
       }
     }
 
-    @container media-time (width < 16rem) {
-      .video-time-value {
-        display: none;
+    @container media-root (width >= 32rem) {
+      @container media-time (width < 16rem) {
+        .video-time-value {
+          display: none;
+        }
+      }
+    }
+
+    /* 窄屏保留完整进度条，将两个时间值排在轨道上方。 */
+    @container media-root (width < 32rem) {
+      .video-time-slider-group {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: auto minmax(0, 1fr);
+        gap: 0;
+        min-width: 0;
+        height: var(--media-control-size);
+      }
+
+      .video-time-slider-group > .media-time-slider {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        align-self: center;
+        width: 100%;
+        min-width: 0;
+      }
+
+      .video-time-slider-group > .video-time-value {
+        grid-row: 1;
+        translate: 0 5px;
+        font-size: calc(var(--media-spacing) * 3);
+        line-height: 1.2;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+
+      .video-time-slider-group > .video-time-value:first-child {
+        grid-column: 1;
+        justify-self: start;
+      }
+
+      .video-time-slider-group > .video-time-value:last-child {
+        grid-column: 2;
+        justify-self: end;
       }
     }
   }

@@ -64,6 +64,7 @@ const (
 type AppState struct {
 	CoverPreviewWidth                   int                  `json:"coverPreviewWidth"`
 	TitleLines                          int                  `json:"titleLines"`
+	FileSort                            string               `json:"fileSort"`
 	VideoDataMaxAgeMinutes              int                  `json:"videoDataMaxAgeMinutes"`
 	VideoDataMaxSizeMB                  int                  `json:"videoDataMaxSizeMB"`
 	Connected                           bool                 `json:"connected"`
@@ -112,6 +113,7 @@ type FileEntry struct {
 type diskConfig struct {
 	CoverPreviewWidth                   int             `json:"coverPreviewWidth"`
 	TitleLines                          int             `json:"titleLines"`
+	FileSort                            string          `json:"fileSort"`
 	VideoDataMaxAgeMinutes              int             `json:"videoDataMaxAgeMinutes"`
 	VideoDataMaxSizeMB                  int             `json:"videoDataMaxSizeMB"`
 	Accounts                            []WebDAVAccount `json:"accounts"`
@@ -151,6 +153,7 @@ func NewAppService() (*AppService, error) {
 	config := diskConfig{
 		CoverPreviewWidth:                   defaultCoverPreviewWidth,
 		TitleLines:                          defaultTitleLines,
+		FileSort:                            defaultFileSort,
 		VideoDataMaxAgeMinutes:              defaultVideoDataMaxAgeMinutes,
 		VideoDataMaxSizeMB:                  defaultVideoDataMaxSizeMB,
 		VideoMetadataMaxAgeDays:             defaultVideoMetadataMaxAgeDays,
@@ -167,6 +170,9 @@ func NewAppService() (*AppService, error) {
 	}
 	if data, err := os.ReadFile(configPath); err == nil {
 		_ = json.Unmarshal(data, &config)
+	}
+	if !validFileSort(config.FileSort) {
+		config.FileSort = defaultFileSort
 	}
 	if config.TitleLines < 1 || config.TitleLines > 3 {
 		config.TitleLines = defaultTitleLines
@@ -323,6 +329,7 @@ func (s *AppService) GetState() AppState {
 	return AppState{
 		CoverPreviewWidth:                   s.config.CoverPreviewWidth,
 		TitleLines:                          s.config.TitleLines,
+		FileSort:                            s.config.FileSort,
 		VideoDataMaxAgeMinutes:              s.config.VideoDataMaxAgeMinutes,
 		VideoDataMaxSizeMB:                  s.config.VideoDataMaxSizeMB,
 		Connected:                           len(accounts) > 0 && s.config.ActiveAccountID != "",

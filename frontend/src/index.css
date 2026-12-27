@@ -316,9 +316,14 @@ body:has([data-cover-preview-popup]) #root :is([data-cover-preview-trigger], [da
   z-index: 200;
 }
 
+/* 播放区域铺满容器，不使用默认皮肤的圆角和装饰边框。 */
 .video-player-frame .drive-video-skin {
-  border-bottom-right-radius: 0;
-  border-bottom-left-radius: 0;
+  --media-video-border-radius: 0;
+  border-radius: 0;
+}
+
+.video-player-frame .drive-video-skin::after {
+  display: none;
 }
 
 .video-player-frame--android .media-player-pane,

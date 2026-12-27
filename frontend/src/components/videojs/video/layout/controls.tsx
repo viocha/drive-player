@@ -72,10 +72,12 @@ export function DefaultVideoControls({ renderThumbnail, nativeFullscreen, sidePa
             {mobile && fullscreenControl}
           </Controls.Group>
 
-          <Controls.Group className={'video-controls-secondary'}>
-            {!mobile && fullscreenControl}
-            {sidePanelControl && <SidePanelControl {...sidePanelControl} />}
-          </Controls.Group>
+          {(!mobile || sidePanelControl) && (
+            <Controls.Group className={'video-controls-secondary'}>
+              {!mobile && fullscreenControl}
+              {sidePanelControl && <SidePanelControl {...sidePanelControl} />}
+            </Controls.Group>
+          )}
         </Tooltip.Provider>
       </Controls.Content>
     </Controls.Root>
