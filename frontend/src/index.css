@@ -449,10 +449,14 @@ body:has([data-cover-preview-popup]) #root :is([data-cover-preview-trigger], [da
   height: 2px;
   pointer-events: none;
   background: rgb(255 255 255 / 25%);
+  transition-property: opacity;
+  transition-duration: var(--media-duration-controls);
+  transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
 }
 
 .video-player-frame .media-player-pane:has(> .media-controls--root[data-visible]) > .video-mini-progress {
   opacity: 0;
+  transition-duration: calc(var(--media-duration-controls) / 2);
 }
 
 .video-mini-progress__fill {

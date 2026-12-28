@@ -48,9 +48,9 @@ type videoDataResource struct {
 
 // 数据按实际读取的区间保存；磁盘内容共用容量，内存只保存索引和每条流的一块写入缓冲。
 type VideoDataCache struct {
-	mu                   sync.Mutex
-	dir                  string
-	maxAge               time.Duration
+	mu  sync.Mutex
+	dir string
+
 	maxBytes, totalBytes int64
 	resources            map[string]*videoDataResource
 	versions             map[string]string
@@ -63,11 +63,11 @@ func videoDataKey(parts ...string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func NewVideoDataCache(dir string, age time.Duration, size int64) (*VideoDataCache, error) {
+func NewVideoDataCache(dir string, size int64) (*VideoDataCache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	c := &VideoDataCache{dir: dir, maxAge: age, maxBytes: size, resources: make(map[string]*videoDataResource), versions: make(map[string]string), now: time.Now}
+	c := &VideoDataCache{dir: dir, maxBytes: size, resources: make(map[string]*videoDataResource), versions: make(map[string]string), now: time.Now}
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -137,11 +137,10 @@ func (c *VideoDataCache) dropLocked(key string) {
 }
 
 func (c *VideoDataCache) pruneLocked() {
-	now := c.now()
 	for key, resource := range c.resources {
 		kept := resource.segments[:0]
 		for _, segment := range resource.segments {
-			if c.maxBytes == 0 || now.Sub(segment.Created) >= c.maxAge {
+			if c.maxBytes == 0 {
 				c.removeLocked(segment)
 			} else {
 				kept = append(kept, segment)
@@ -213,10 +212,10 @@ func (c *VideoDataCache) Clear() (VideoDataCacheStats, error) {
 	return VideoDataCacheStats{}, nil
 }
 
-func (c *VideoDataCache) SetLimits(age time.Duration, size int64) error {
+func (c *VideoDataCache) SetLimits(size int64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.maxAge, c.maxBytes = age, size
+	c.maxBytes = size
 	c.pruneLocked()
 	return nil
 }
@@ -324,7 +323,7 @@ func (c *VideoDataCache) Serve(w http.ResponseWriter, r *http.Request, key, vers
 		return false
 	}
 	for _, segment := range used {
-		// LRU 使用时间只在命中时落盘，最多每分钟写一次，不延长数据有效期。
+		// LRU 使用时间只在命中时落盘，最多每分钟写一次，用于容量淘汰。
 		persist := c.now().Sub(segment.persistedUsed) >= time.Minute
 		segment.Used = c.now()
 		if persist && c.persistLocked(segment) == nil {

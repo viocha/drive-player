@@ -30,9 +30,9 @@ type VideoMetadataCacheStats struct {
 }
 
 type VideoMetadataCache struct {
-	mu       sync.Mutex
-	dir      string
-	maxAge   time.Duration
+	mu  sync.Mutex
+	dir string
+
 	maxBytes int64
 }
 
@@ -48,25 +48,24 @@ type videoMetadataFile struct {
 	modTime time.Time
 }
 
-func NewVideoMetadataCache(dir string, maxAge time.Duration, maxBytes int64) (*VideoMetadataCache, error) {
+func NewVideoMetadataCache(dir string, maxBytes int64) (*VideoMetadataCache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create video metadata cache directory: %w", err)
 	}
-	cache := &VideoMetadataCache{dir: dir, maxAge: maxAge, maxBytes: maxBytes}
+	cache := &VideoMetadataCache{dir: dir, maxBytes: maxBytes}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	if _, err := cache.pruneLocked(time.Now()); err != nil {
+	if _, err := cache.pruneLocked(); err != nil {
 		return nil, err
 	}
 	return cache, nil
 }
 
-func (c *VideoMetadataCache) SetLimits(maxAge time.Duration, maxBytes int64) error {
+func (c *VideoMetadataCache) SetLimits(maxBytes int64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.maxAge = maxAge
 	c.maxBytes = maxBytes
-	_, err := c.pruneLocked(time.Now())
+	_, err := c.pruneLocked()
 	return err
 }
 
@@ -76,16 +75,12 @@ func (c *VideoMetadataCache) Get(key string) (VideoMetadataResult, error) {
 
 	now := time.Now()
 	filePath := filepath.Join(c.dir, key+".json")
-	info, err := os.Stat(filePath)
+	_, err := os.Stat(filePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return VideoMetadataResult{Found: false}, nil
 	}
 	if err != nil {
 		return VideoMetadataResult{}, fmt.Errorf("stat video metadata: %w", err)
-	}
-	if c.maxAge > 0 && now.Sub(info.ModTime()) > c.maxAge {
-		_ = os.Remove(filePath)
-		return VideoMetadataResult{Found: false}, nil
 	}
 
 	data, err := os.ReadFile(filePath)
@@ -150,13 +145,13 @@ func (c *VideoMetadataCache) Save(key string, width, height int, frameRate float
 	}
 	now := time.Now()
 	_ = os.Chtimes(finalPath, now, now)
-	return c.pruneLocked(now)
+	return c.pruneLocked()
 }
 
 func (c *VideoMetadataCache) Stats() (VideoMetadataCacheStats, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.pruneLocked(time.Now())
+	return c.pruneLocked()
 }
 
 func (c *VideoMetadataCache) Clear() (VideoMetadataCacheStats, error) {
@@ -181,21 +176,11 @@ func (c *VideoMetadataCache) Clear() (VideoMetadataCacheStats, error) {
 	return VideoMetadataCacheStats{}, nil
 }
 
-func (c *VideoMetadataCache) pruneLocked(now time.Time) (VideoMetadataCacheStats, error) {
+func (c *VideoMetadataCache) pruneLocked() (VideoMetadataCacheStats, error) {
 	files, err := c.listFilesLocked()
 	if err != nil {
 		return VideoMetadataCacheStats{}, err
 	}
-
-	kept := files[:0]
-	for _, file := range files {
-		if c.maxAge > 0 && now.Sub(file.modTime) > c.maxAge {
-			_ = os.Remove(file.path)
-			continue
-		}
-		kept = append(kept, file)
-	}
-	files = kept
 
 	sort.Slice(files, func(i, j int) bool { return files[i].modTime.Before(files[j].modTime) })
 	var total int64

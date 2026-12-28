@@ -24,15 +24,19 @@ type VideoSnapshot struct {
 }
 
 type VideoSnapshotCacheStats struct {
-	Count      int   `json:"count"`
-	TotalBytes int64 `json:"totalBytes"`
+	Count         int   `json:"count"`
+	TotalBytes    int64 `json:"totalBytes"`
+	CoverCount    int   `json:"coverCount"`
+	CoverBytes    int64 `json:"coverBytes"`
+	SnapshotCount int   `json:"snapshotCount"`
+	SnapshotBytes int64 `json:"snapshotBytes"`
 }
 
 type VideoSnapshotCache struct {
-	mu       sync.Mutex
-	dir      string
-	maxAge   time.Duration
-	maxBytes int64
+	mu               sync.Mutex
+	dir              string
+	coverMaxBytes    int64
+	snapshotMaxBytes int64
 }
 
 type videoSnapshotFile struct {
@@ -48,16 +52,16 @@ type videoSnapshotEntry struct {
 	FileName          string
 }
 
-func NewVideoSnapshotCache(dir string, maxAge time.Duration, maxBytes int64) (*VideoSnapshotCache, error) {
+func NewVideoSnapshotCache(dir string, coverMaxBytes, snapshotMaxBytes int64) (*VideoSnapshotCache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create video snapshot cache directory: %w", err)
 	}
 	if err := migrateVideoSnapshotNames(dir); err != nil {
 		return nil, err
 	}
-	cache := &VideoSnapshotCache{dir: dir, maxAge: maxAge, maxBytes: maxBytes}
+	cache := &VideoSnapshotCache{dir: dir, coverMaxBytes: coverMaxBytes, snapshotMaxBytes: snapshotMaxBytes}
 	cache.mu.Lock()
-	_, err := cache.pruneLocked(time.Now())
+	_, err := cache.pruneLocked()
 	cache.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -65,12 +69,19 @@ func NewVideoSnapshotCache(dir string, maxAge time.Duration, maxBytes int64) (*V
 	return cache, nil
 }
 
-func (c *VideoSnapshotCache) SetLimits(maxAge time.Duration, maxBytes int64) error {
+func (c *VideoSnapshotCache) SetCoverLimits(maxBytes int64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.maxAge = maxAge
-	c.maxBytes = maxBytes
-	_, err := c.pruneLocked(time.Now())
+	c.coverMaxBytes = maxBytes
+	_, err := c.pruneLocked()
+	return err
+}
+
+func (c *VideoSnapshotCache) SetSnapshotLimits(maxBytes int64) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.snapshotMaxBytes = maxBytes
+	_, err := c.pruneLocked()
 	return err
 }
 
@@ -78,7 +89,6 @@ func (c *VideoSnapshotCache) GetSeries(key string) ([]videoSnapshotEntry, error)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	now := time.Now()
 	entries, err := os.ReadDir(c.dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -95,14 +105,6 @@ func (c *VideoSnapshotCache) GetSeries(key string) ([]videoSnapshotEntry, error)
 		}
 		requested, position, ok := videoSnapshotPosition(entry.Name(), prefix)
 		if !ok {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		if c.maxAge > 0 && now.Sub(info.ModTime()) > c.maxAge {
-			_ = os.Remove(filepath.Join(c.dir, entry.Name()))
 			continue
 		}
 		result = append(result, videoSnapshotEntry{
@@ -144,7 +146,7 @@ func (c *VideoSnapshotCache) Save(key string, requestedPosition, position float6
 			}
 		}
 	}
-	return c.pruneLocked(time.Now())
+	return c.pruneLocked()
 }
 
 func (c *VideoSnapshotCache) saveImageLocked(fileName string, data []byte) (VideoSnapshotCacheStats, error) {
@@ -173,10 +175,10 @@ func (c *VideoSnapshotCache) saveImageLocked(fileName string, data []byte) (Vide
 	}
 	now := time.Now()
 	_ = os.Chtimes(finalPath, now, now)
-	return c.pruneLocked(now)
+	return c.pruneLocked()
 }
 
-// 封面和关键帧截图共享容量、有效期和淘汰规则。
+// 封面和关键帧共用存储目录，但分别执行容量限制。
 func (c *VideoSnapshotCache) SaveCover(key, dataURL string) (VideoSnapshotCacheStats, error) {
 	mimeType, data, err := decodeThumbnailDataURL(dataURL)
 	if err != nil {
@@ -197,7 +199,7 @@ func (c *VideoSnapshotCache) SaveCover(key, dataURL string) (VideoSnapshotCacheS
 			_ = os.Remove(filepath.Join(c.dir, key+"--cover"+other))
 		}
 	}
-	return c.pruneLocked(time.Now())
+	return c.pruneLocked()
 }
 
 func (c *VideoSnapshotCache) GetCover(key string) (string, error) {
@@ -205,16 +207,12 @@ func (c *VideoSnapshotCache) GetCover(key string) (string, error) {
 	defer c.mu.Unlock()
 	for _, ext := range []string{".webp", ".jpg", ".png"} {
 		name := key + "--cover" + ext
-		info, err := os.Stat(filepath.Join(c.dir, name))
+		_, err := os.Stat(filepath.Join(c.dir, name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return "", err
-		}
-		if c.maxAge > 0 && time.Since(info.ModTime()) > c.maxAge {
-			_ = os.Remove(filepath.Join(c.dir, name))
-			continue
 		}
 		return name, nil
 	}
@@ -240,16 +238,28 @@ func (c *VideoSnapshotCache) ClearSeries(key string) (VideoSnapshotCacheStats, e
 			return VideoSnapshotCacheStats{}, fmt.Errorf("remove video snapshot: %w", err)
 		}
 	}
-	return c.pruneLocked(time.Now())
+	return c.pruneLocked()
 }
 
 func (c *VideoSnapshotCache) Stats() (VideoSnapshotCacheStats, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.pruneLocked(time.Now())
+	return c.pruneLocked()
 }
 
 func (c *VideoSnapshotCache) Clear() (VideoSnapshotCacheStats, error) {
+	return c.clearMatching(func(string) bool { return true })
+}
+
+func (c *VideoSnapshotCache) ClearCovers() (VideoSnapshotCacheStats, error) {
+	return c.clearMatching(isVideoCoverCacheFile)
+}
+
+func (c *VideoSnapshotCache) ClearSnapshots() (VideoSnapshotCacheStats, error) {
+	return c.clearMatching(func(name string) bool { return !isVideoCoverCacheFile(name) })
+}
+
+func (c *VideoSnapshotCache) clearMatching(match func(string) bool) (VideoSnapshotCacheStats, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entries, err := os.ReadDir(c.dir)
@@ -260,43 +270,61 @@ func (c *VideoSnapshotCache) Clear() (VideoSnapshotCacheStats, error) {
 		return VideoSnapshotCacheStats{}, fmt.Errorf("read video snapshot cache directory: %w", err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !isVideoSnapshotCacheFile(entry.Name()) {
+		if entry.IsDir() || !isVideoSnapshotCacheFile(entry.Name()) || !match(entry.Name()) {
 			continue
 		}
 		if err := os.Remove(filepath.Join(c.dir, entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return VideoSnapshotCacheStats{}, fmt.Errorf("remove video snapshot cache file: %w", err)
 		}
 	}
-	return VideoSnapshotCacheStats{}, nil
+	return c.pruneLocked()
 }
 
-func (c *VideoSnapshotCache) pruneLocked(now time.Time) (VideoSnapshotCacheStats, error) {
+func (c *VideoSnapshotCache) pruneLocked() (VideoSnapshotCacheStats, error) {
 	files, err := c.listFilesLocked()
 	if err != nil {
 		return VideoSnapshotCacheStats{}, err
 	}
-	kept := files[:0]
+	var covers, snapshots []videoSnapshotFile
 	for _, file := range files {
-		if c.maxAge > 0 && now.Sub(file.modTime) > c.maxAge {
-			_ = os.Remove(file.path)
-			continue
+		if isVideoCoverCacheFile(file.name) {
+			covers = append(covers, file)
+		} else {
+			snapshots = append(snapshots, file)
 		}
-		kept = append(kept, file)
 	}
-	files = kept
-	sort.Slice(files, func(i, j int) bool { return files[i].modTime.Before(files[j].modTime) })
+	coverCount, coverBytes, err := pruneVideoImageFiles(covers, c.coverMaxBytes)
+	if err != nil {
+		return VideoSnapshotCacheStats{}, err
+	}
+	snapshotCount, snapshotBytes, err := pruneVideoImageFiles(snapshots, c.snapshotMaxBytes)
+	if err != nil {
+		return VideoSnapshotCacheStats{}, err
+	}
+	return VideoSnapshotCacheStats{
+		Count: coverCount + snapshotCount, TotalBytes: coverBytes + snapshotBytes,
+		CoverCount: coverCount, CoverBytes: coverBytes,
+		SnapshotCount: snapshotCount, SnapshotBytes: snapshotBytes,
+	}, nil
+}
+
+func pruneVideoImageFiles(files []videoSnapshotFile, maxBytes int64) (int, int64, error) {
+	kept := files[:0]
 	var total int64
 	for _, file := range files {
+		kept = append(kept, file)
 		total += file.size
 	}
-	for c.maxBytes > 0 && total > c.maxBytes && len(files) > 0 {
-		oldest := files[0]
-		files = files[1:]
-		if err := os.Remove(oldest.path); err == nil || errors.Is(err, os.ErrNotExist) {
-			total -= oldest.size
+	sort.Slice(kept, func(i, j int) bool { return kept[i].modTime.Before(kept[j].modTime) })
+	for maxBytes > 0 && total > maxBytes && len(kept) > 0 {
+		oldest := kept[0]
+		if err := os.Remove(oldest.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return 0, 0, err
 		}
+		total -= oldest.size
+		kept = kept[1:]
 	}
-	return VideoSnapshotCacheStats{Count: len(files), TotalBytes: total}, nil
+	return len(kept), total, nil
 }
 
 func (c *VideoSnapshotCache) listFilesLocked() ([]videoSnapshotFile, error) {
@@ -342,6 +370,11 @@ func decodeVideoSnapshotDataURL(value string) ([]byte, error) {
 		return nil, fmt.Errorf("video snapshot exceeds %d bytes", maxVideoSnapshotPayloadBytes)
 	}
 	return data, nil
+}
+
+func isVideoCoverCacheFile(name string) bool {
+	ext := filepath.Ext(name)
+	return strings.HasSuffix(strings.TrimSuffix(name, ext), "--cover")
 }
 
 func isVideoSnapshotCacheFile(name string) bool {

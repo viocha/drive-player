@@ -9,17 +9,15 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { toast } from "@/components/ui/toast";
 
-export function VideoDataCacheSettings({ maxAgeMinutes, maxSizeMB, onSave }: {
-  maxAgeMinutes: number;
+export function VideoDataCacheSettings({ maxSizeMB, onSave }: {
   maxSizeMB: number;
   onSave: (state: AppState) => void;
 }) {
-  const [age, setAge] = useState(String(maxAgeMinutes));
   const [size, setSize] = useState(String(maxSizeMB));
   const [stats, setStats] = useState<VideoDataCacheStats>({ count: 0, totalBytes: 0 });
   const [saving, setSaving] = useState(false);
   const [clearing, setClearing] = useState(false);
-  useEffect(() => { setAge(String(maxAgeMinutes)); setSize(String(maxSizeMB)); }, [maxAgeMinutes, maxSizeMB]);
+  useEffect(() => { setSize(String(maxSizeMB)); }, [maxSizeMB]);
   useEffect(() => {
     const request = AppService.GetVideoDataCacheStats();
     let active = true;
@@ -31,16 +29,13 @@ export function VideoDataCacheSettings({ maxAgeMinutes, maxSizeMB, onSave }: {
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
-    const minutes = Number(age), megabytes = Number(size);
-    if (!age.trim() || !Number.isInteger(minutes) || minutes < 1 || minutes > 10080) {
-      toast.add({ title: "设置无效", description: "视频数据保留时间必须在 1 到 10080 分钟之间", type: "error" }); return;
-    }
+    const megabytes = Number(size);
     if (!size.trim() || !Number.isInteger(megabytes) || megabytes < 0 || megabytes > 10240) {
       toast.add({ title: "设置无效", description: "视频流缓存上限必须在 0 到 10240 MB 之间", type: "error" }); return;
     }
     setSaving(true);
     try {
-      onSave(await AppService.SetVideoDataSettings(minutes, megabytes));
+      onSave(await AppService.SetVideoDataSettings(megabytes));
       setStats(await AppService.GetVideoDataCacheStats());
     } catch (error) { toast.add({ title: "保存失败", description: String(error), type: "error" }); }
     finally { setSaving(false); }
@@ -58,15 +53,11 @@ export function VideoDataCacheSettings({ maxAgeMinutes, maxSizeMB, onSave }: {
       <form onSubmit={(event) => void save(event)} className="flex flex-col gap-4">
         <FieldGroup className="grid sm:grid-cols-2">
           <Field>
-            <FieldLabel htmlFor="video-data-max-age">最长保留时间（分钟）</FieldLabel>
-            <Input id="video-data-max-age" type="number" min={1} max={10080} value={age} onChange={(event) => setAge(event.target.value)} />
-          </Field>
-          <Field>
             <FieldLabel htmlFor="video-data-max-size">总大小上限（MB）</FieldLabel>
             <Input id="video-data-max-size" type="number" min={0} max={10240} value={size} onChange={(event) => setSize(event.target.value)} />
           </Field>
         </FieldGroup>
-        <Button type="submit" className="self-start" disabled={saving || Number(age) === maxAgeMinutes && Number(size) === maxSizeMB}>保存</Button>
+        <Button type="submit" className="self-start" disabled={saving || Number(size) === maxSizeMB}>保存</Button>
       </form>
       <Separator />
       <div className="flex flex-wrap items-center justify-between gap-4">

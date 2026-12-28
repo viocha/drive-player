@@ -45,15 +45,15 @@ type playbackProgressDisk struct {
 type PlaybackProgressStore struct {
 	mu       sync.Mutex
 	filePath string
-	maxAge   time.Duration
+
 	maxBytes int64
 	entries  map[string]playbackProgressRecord
 }
 
-func NewPlaybackProgressStore(filePath string, maxAge time.Duration, maxBytes int64) (*PlaybackProgressStore, error) {
+func NewPlaybackProgressStore(filePath string, maxBytes int64) (*PlaybackProgressStore, error) {
 	store := &PlaybackProgressStore{
 		filePath: filePath,
-		maxAge:   maxAge,
+
 		maxBytes: maxBytes,
 		entries:  make(map[string]playbackProgressRecord),
 	}
@@ -68,8 +68,7 @@ func NewPlaybackProgressStore(filePath string, maxAge time.Duration, maxBytes in
 	}
 
 	store.mu.Lock()
-	changed := store.pruneAgeLocked(time.Now())
-	changed = store.pruneCompletedLocked() || changed
+	changed := store.pruneCompletedLocked()
 	changed = store.pruneSizeLocked() || changed
 	var err error
 	if changed {
@@ -86,12 +85,10 @@ func (s *PlaybackProgressStore) Path() string {
 	return s.filePath
 }
 
-func (s *PlaybackProgressStore) SetLimits(maxAge time.Duration, maxBytes int64) error {
+func (s *PlaybackProgressStore) SetLimits(maxBytes int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.maxAge = maxAge
 	s.maxBytes = maxBytes
-	s.pruneAgeLocked(time.Now())
 	s.pruneSizeLocked()
 	return s.persistLocked()
 }
@@ -99,8 +96,7 @@ func (s *PlaybackProgressStore) SetLimits(maxAge time.Duration, maxBytes int64) 
 func (s *PlaybackProgressStore) Get(username, remotePath string) (PlaybackProgressResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	changed := s.pruneAgeLocked(time.Now())
-	changed = s.pruneCompletedLocked() || changed
+	changed := s.pruneCompletedLocked()
 	record, found := s.entries[playbackProgressKey(username, remotePath)]
 	if changed {
 		if err := s.persistLocked(); err != nil {
@@ -130,7 +126,6 @@ func (s *PlaybackProgressStore) Save(username, remotePath string, position, dura
 	defer s.mu.Unlock()
 	key := playbackProgressKey(username, remotePath)
 	now := time.Now()
-	s.pruneAgeLocked(now)
 	if duration > 0 && position >= duration {
 		delete(s.entries, key)
 	} else {
@@ -152,7 +147,7 @@ func (s *PlaybackProgressStore) Save(username, remotePath string, position, dura
 func (s *PlaybackProgressStore) Stats() (PlaybackProgressStats, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pruneAgeLocked(time.Now()) || s.pruneCompletedLocked() || s.pruneSizeLocked() {
+	if s.pruneSizeLocked() || s.pruneCompletedLocked() {
 		if err := s.persistLocked(); err != nil {
 			return PlaybackProgressStats{}, err
 		}
@@ -174,20 +169,6 @@ func (s *PlaybackProgressStore) pruneCompletedLocked() bool {
 	changed := false
 	for key, record := range s.entries {
 		if record.Duration > 0 && record.Position >= record.Duration {
-			delete(s.entries, key)
-			changed = true
-		}
-	}
-	return changed
-}
-
-func (s *PlaybackProgressStore) pruneAgeLocked(now time.Time) bool {
-	if s.maxAge <= 0 {
-		return false
-	}
-	changed := false
-	for key, record := range s.entries {
-		if record.UpdatedAt.IsZero() || now.Sub(record.UpdatedAt) > s.maxAge {
 			delete(s.entries, key)
 			changed = true
 		}

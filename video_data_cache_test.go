@@ -42,7 +42,7 @@ func newVideoCacheFixture(t *testing.T) *videoCacheFixture {
 	}))
 	t.Cleanup(server.Close)
 	var err error
-	f.cache, err = NewVideoDataCache(t.TempDir(), time.Hour, 8*videoDataBlockSize)
+	f.cache, err = NewVideoDataCache(t.TempDir(), 8*videoDataBlockSize)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestVideoDataCacheReusesRangesAndPersists(t *testing.T) {
 	if f.hits.Load() != 2 || w.Header().Get("Content-Range") != "bytes 524288-2097151/3145728" || !bytes.Equal(w.Body.Bytes(), f.data[524288:2097152]) {
 		t.Fatal("开放区间应复用连续的缓存片段")
 	}
-	cache, err := NewVideoDataCache(f.cache.dir, time.Hour, 8*videoDataBlockSize)
+	cache, err := NewVideoDataCache(f.cache.dir, 8*videoDataBlockSize)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestVideoDataCacheStoresOnlyReadPrefixAfterDisconnect(t *testing.T) {
 	}
 }
 
-func TestVideoDataCacheExpiryLRUAndDisable(t *testing.T) {
+func TestVideoDataCacheLRUAndDisable(t *testing.T) {
 	f := newVideoCacheFixture(t)
 	now := time.Now()
 	f.cache.now = func() time.Time { return now }
@@ -157,29 +157,29 @@ func TestVideoDataCacheExpiryLRUAndDisable(t *testing.T) {
 	f.get(t, "a", "/second.mp4", "v1", "bytes=0-511")
 	now = now.Add(time.Second)
 	f.get(t, "a", "/first.mp4", "v1", "bytes=0-511")
-	_ = f.cache.SetLimits(time.Hour, 512)
+	_ = f.cache.SetLimits(512)
 	f.get(t, "a", "/first.mp4", "v1", "bytes=0-511")
 	if f.hits.Load() != 2 {
 		t.Fatal("容量淘汰应保留最近使用的数据")
 	}
-	now = now.Add(59 * time.Minute)
+	now = now.Add(400 * 24 * time.Hour)
 	f.get(t, "a", "/first.mp4", "v1", "bytes=0-511")
 	now = now.Add(2 * time.Minute)
 	f.get(t, "a", "/first.mp4", "v1", "bytes=0-511")
-	if f.hits.Load() != 3 {
-		t.Fatal("读取命中不应延长最长保留时间")
+	if f.hits.Load() != 2 {
+		t.Fatal("历史缓存不应按时间过期")
 	}
-	_ = f.cache.SetLimits(time.Hour, 0)
+	_ = f.cache.SetLimits(0)
 	f.get(t, "a", "/first.mp4", "v1", "bytes=0-511")
 	f.get(t, "a", "/first.mp4", "v1", "bytes=0-511")
 	stats, _ := f.cache.Stats()
-	if f.hits.Load() != 5 || stats.TotalBytes != 0 {
+	if f.hits.Load() != 4 || stats.TotalBytes != 0 {
 		t.Fatal("容量为 0 时应禁用并清理数据")
 	}
-	_ = f.cache.SetLimits(time.Hour, 512)
+	_ = f.cache.SetLimits(512)
 	f.get(t, "a", "/first.mp4", "v2", "bytes=0-511")
 	f.get(t, "a", "/first.mp4", "v2", "bytes=0-511")
-	if f.hits.Load() != 6 {
+	if f.hits.Load() != 5 {
 		t.Fatal("重新启用后应缓存文件的新版本")
 	}
 }
@@ -200,7 +200,7 @@ func TestVideoDataCacheClearInvalidatesWritersAndCleansOrphans(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := NewVideoDataCache(f.cache.dir, time.Hour, 1024)
+	_, err := NewVideoDataCache(f.cache.dir, 1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,23 +256,20 @@ func TestVideoDataCacheDiskFailureDoesNotInterruptPlayback(t *testing.T) {
 
 func TestVideoDataSettingsPersist(t *testing.T) {
 	service := newMultiAccountTestService(t)
-	cache, err := NewVideoDataCache(t.TempDir(), time.Hour, 1024)
+	cache, err := NewVideoDataCache(t.TempDir(), 1024)
 	if err != nil {
 		t.Fatal(err)
 	}
 	service.videoData = cache
-	state, err := service.SetVideoDataSettings(60, 512)
-	if err != nil || state.VideoDataMaxAgeMinutes != 60 || state.VideoDataMaxSizeMB != 512 {
+	state, err := service.SetVideoDataSettings(512)
+	if err != nil || state.VideoDataMaxSizeMB != 512 {
 		t.Fatalf("设置保存失败：%v", err)
 	}
 	data, _ := os.ReadFile(service.configPath)
-	if !strings.Contains(string(data), `"videoDataMaxAgeMinutes": 60`) || !strings.Contains(string(data), `"videoDataMaxSizeMB": 512`) {
+	if !strings.Contains(string(data), `"videoDataMaxSizeMB": 512`) {
 		t.Fatal("设置未持久化")
 	}
-	if _, err := service.SetVideoDataSettings(0, 512); err == nil {
-		t.Fatal("无效的保留时间应拒绝")
-	}
-	if _, err := service.SetVideoDataSettings(60, -1); err == nil {
+	if _, err := service.SetVideoDataSettings(-1); err == nil {
 		t.Fatal("无效的容量应拒绝")
 	}
 }
@@ -313,7 +310,7 @@ func TestVideoDataCacheSharesCompletedBlocksWhileSourceIsStreaming(t *testing.T)
 		t.Fatal(err)
 	}
 	defer proxy.Close()
-	cache, err := NewVideoDataCache(t.TempDir(), time.Hour, 4*videoDataBlockSize)
+	cache, err := NewVideoDataCache(t.TempDir(), 4*videoDataBlockSize)
 	if err != nil {
 		t.Fatal(err)
 	}

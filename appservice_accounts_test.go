@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestWebDAVConnectionUsesSavedAccountAndSingleRequest(t *testing.T) {
@@ -75,7 +74,6 @@ func newMultiAccountTestService(t *testing.T) *AppService {
 
 	progress, err := NewPlaybackProgressStore(
 		filepath.Join(t.TempDir(), "playback-progress.json"),
-		24*time.Hour,
 		1024*1024,
 	)
 	if err != nil {
@@ -85,15 +83,19 @@ func newMultiAccountTestService(t *testing.T) *AppService {
 
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	config := diskConfig{
-		Accounts:                            accounts,
-		ActiveAccountID:                     accounts[0].ID,
-		VideoMetadataMaxAgeDays:             defaultVideoMetadataMaxAgeDays,
+		Accounts:        accounts,
+		ActiveAccountID: accounts[0].ID,
+
 		VideoMetadataMaxSizeMB:              defaultVideoMetadataMaxSizeMB,
 		VideoMetadataThumbnailOffsetPercent: defaultVideoMetadataThumbnailOffsetPercent,
-		VideoSnapshotMaxAgeDays:             defaultVideoSnapshotMaxAgeDays,
-		VideoSnapshotMaxSizeMB:              defaultVideoSnapshotMaxSizeMB,
-		PlaybackMaxAgeDays:                  defaultPlaybackMaxAgeDays,
-		PlaybackMaxSizeMB:                   defaultPlaybackMaxSizeMB,
+
+		VideoCoverMaxSizeMB: defaultVideoCoverMaxSizeMB,
+
+		VideoDataMaxSizeMB: defaultVideoDataMaxSizeMB,
+
+		VideoSnapshotMaxSizeMB: defaultVideoSnapshotMaxSizeMB,
+
+		PlaybackMaxSizeMB: defaultPlaybackMaxSizeMB,
 	}
 	service := &AppService{
 		config:     config,
@@ -172,7 +174,6 @@ func TestAddAndUpdateWebDAVAccount(t *testing.T) {
 
 	progress, err := NewPlaybackProgressStore(
 		filepath.Join(t.TempDir(), "playback-progress.json"),
-		24*time.Hour,
 		1024*1024,
 	)
 	if err != nil {

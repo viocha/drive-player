@@ -10,9 +10,9 @@ import (
 
 const tinyThumbnailDataURL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
-func TestVideoMetadataCacheSaveGetExpireAndClear(t *testing.T) {
+func TestVideoMetadataCacheSaveGetRetainAndClear(t *testing.T) {
 	dir := t.TempDir()
-	cache, err := NewVideoMetadataCache(dir, 24*time.Hour, 1024*1024)
+	cache, err := NewVideoMetadataCache(dir, 1024*1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestVideoMetadataCacheSaveGetExpireAndClear(t *testing.T) {
 	if len(fields) != 3 {
 		t.Fatalf("元信息仅包含尺寸、帧率: %s", data)
 	}
-	old := time.Now().Add(-48 * time.Hour)
+	old := time.Now().Add(-400 * 24 * time.Hour)
 	if err := os.Chtimes(filePath, old, old); err != nil {
 		t.Fatal(err)
 	}
@@ -54,8 +54,8 @@ func TestVideoMetadataCacheSaveGetExpireAndClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Found {
-		t.Fatal("expected expired video metadata to be removed")
+	if !result.Found {
+		t.Fatal("expected old video metadata to be retained")
 	}
 
 	if _, err := cache.Save(key, 1920, 1080, 23.976); err != nil {

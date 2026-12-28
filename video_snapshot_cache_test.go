@@ -8,58 +8,77 @@ import (
 	"time"
 )
 
-func TestVideoKeyframeCacheSharesCoverAndSnapshotLimits(t *testing.T) {
+func TestVideoImageCacheLimitsAreIndependent(t *testing.T) {
 	dir := t.TempDir()
-	cache, err := NewVideoSnapshotCache(dir, 24*time.Hour, 1024*1024)
+	_, data, err := decodeThumbnailDataURL(tinyThumbnailDataURL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, cover, err := decodeThumbnailDataURL(tinyThumbnailDataURL)
+	limit := int64(len(data))
+	cache, err := NewVideoSnapshotCache(dir, limit, limit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cache.SaveCover("cover-key", tinyThumbnailDataURL); err != nil {
 		t.Fatal(err)
 	}
-	coverName, err := cache.GetCover("cover-key")
-	if err != nil || coverName == "" {
-		t.Fatalf("封面未保存: %q %v", coverName, err)
-	}
-	if _, err := cache.Save("video-key", 10, 10, tinyThumbnailDataURL); err != nil {
+	cover, _ := cache.GetCover("cover-key")
+	old := time.Now().Add(-400 * 24 * time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, cover), old, old); err != nil {
 		t.Fatal(err)
+	}
+	for _, pos := range []float64{10, 20} {
+		if _, err := cache.Save("video-key", pos, pos, tinyThumbnailDataURL); err != nil {
+			t.Fatal(err)
+		}
 	}
 	stats, err := cache.Stats()
-	if err != nil || stats.Count != 2 || stats.TotalBytes != int64(2*len(cover)) {
-		t.Fatalf("封面与截图应合并统计: %+v %v", stats, err)
+	if err != nil || stats.CoverCount != 1 || stats.SnapshotCount != 1 || stats.TotalBytes != int64(2*len(data)) {
+		t.Fatalf("关键帧淘汰不得影响封面: %+v %v", stats, err)
 	}
-	old := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(dir, coverName), old, old); err != nil {
-		t.Fatal(err)
+	series, err := cache.GetSeries("video-key")
+	if err != nil || len(series) != 1 || series[0].Position != 20 {
+		t.Fatalf("应淘汰旧截图: %+v %v", series, err)
 	}
-	if err := cache.SetLimits(24*time.Hour, int64(len(cover))); err != nil {
+	if _, err := cache.SaveCover("new-cover", tinyThumbnailDataURL); err != nil {
 		t.Fatal(err)
 	}
 	if name, _ := cache.GetCover("cover-key"); name != "" {
-		t.Fatal("容量限制应淘汰较早封面")
+		t.Fatal("应淘汰旧封面")
 	}
-	series, err := cache.GetSeries("video-key")
-	if err != nil || len(series) != 1 {
-		t.Fatalf("截图应保留: %+v %v", series, err)
+	if series, err := cache.GetSeries("video-key"); err != nil || len(series) != 1 {
+		t.Fatalf("封面淘汰不得影响截图: %+v %v", series, err)
 	}
-	if _, err := cache.SaveCover("cover-key", tinyThumbnailDataURL); err != nil {
+	name, _ := cache.GetCover("new-cover")
+	if err := os.Chtimes(filepath.Join(dir, name), old, old); err != nil {
 		t.Fatal(err)
 	}
-	name, _ := cache.GetCover("cover-key")
-	if err := os.Chtimes(filepath.Join(dir, name), time.Now().Add(-48*time.Hour), time.Now().Add(-48*time.Hour)); err != nil {
+	if err := os.Chtimes(filepath.Join(dir, series[0].FileName), old, old); err != nil {
 		t.Fatal(err)
 	}
-	if name, err := cache.GetCover("cover-key"); err != nil || name != "" {
-		t.Fatalf("封面应过期: %q %v", name, err)
+	stats, err = cache.Stats()
+	if err != nil || stats.CoverCount != 1 || stats.SnapshotCount != 1 {
+		t.Fatalf("历史图像不得按时间淘汰: %+v %v", stats, err)
+	}
+	// 容量调整同样只淘汰各自类型。
+	if err := cache.SetSnapshotLimits(limit - 1); err != nil {
+		t.Fatal(err)
+	}
+	stats, err = cache.Stats()
+	if err != nil || stats.CoverCount != 1 || stats.SnapshotCount != 0 {
+		t.Fatalf("截图限额不得影响封面: %+v %v", stats, err)
+	}
+	if err := cache.SetCoverLimits(limit - 1); err != nil {
+		t.Fatal(err)
+	}
+	stats, err = cache.Stats()
+	if err != nil || stats.Count != 0 {
+		t.Fatalf("封面超限应淘汰: %+v %v", stats, err)
 	}
 }
 
 func TestVideoSnapshotCacheSeriesAndClear(t *testing.T) {
-	cache, err := NewVideoSnapshotCache(t.TempDir(), 24*time.Hour, 1024*1024)
+	cache, err := NewVideoSnapshotCache(t.TempDir(), 1024*1024, 1024*1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +123,7 @@ func TestVideoSnapshotCacheSeriesAndClear(t *testing.T) {
 }
 
 func TestVideoSnapshotCacheStoresRequestedAndActualPosition(t *testing.T) {
-	cache, err := NewVideoSnapshotCache(t.TempDir(), 24*time.Hour, 1024*1024)
+	cache, err := NewVideoSnapshotCache(t.TempDir(), 1024*1024, 1024*1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +157,7 @@ func TestVideoSnapshotCacheMigratesSingleTimestampOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		cache, err := NewVideoSnapshotCache(dir, 24*time.Hour, 1024*1024)
+		cache, err := NewVideoSnapshotCache(dir, 1024*1024, 1024*1024)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,5 +172,39 @@ func TestVideoSnapshotCacheMigratesSingleTimestampOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
 		t.Fatalf("迁移应完成文件重命名: %v", err)
+	}
+}
+
+func TestVideoImageCacheReportsAndClearsCategoriesIndependently(t *testing.T) {
+	cache, err := NewVideoSnapshotCache(t.TempDir(), 1024*1024, 1024*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.SaveCover("cover", tinyThumbnailDataURL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.Save("video", 10, 10, tinyThumbnailDataURL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.Save("video", 20, 20, tinyThumbnailDataURL); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := cache.Stats()
+	if err != nil || stats.Count != 3 || stats.CoverCount != 1 || stats.SnapshotCount != 2 || stats.CoverBytes+stats.SnapshotBytes != stats.TotalBytes || stats.CoverBytes <= 0 || stats.SnapshotBytes <= 0 {
+		t.Fatalf("分类统计错误: %+v %v", stats, err)
+	}
+	stats, err = cache.ClearCovers()
+	if err != nil || stats.CoverCount != 0 || stats.SnapshotCount != 2 || stats.Count != 2 {
+		t.Fatalf("清空封面不应删除截图: %+v %v", stats, err)
+	}
+	if _, err := cache.SaveCover("cover", tinyThumbnailDataURL); err != nil {
+		t.Fatal(err)
+	}
+	stats, err = cache.ClearSnapshots()
+	if err != nil || stats.CoverCount != 1 || stats.SnapshotCount != 0 || stats.Count != 1 {
+		t.Fatalf("清空截图不应删除封面: %+v %v", stats, err)
+	}
+	if name, err := cache.GetCover("cover"); err != nil || name == "" {
+		t.Fatalf("封面不应被删除: %q %v", name, err)
 	}
 }

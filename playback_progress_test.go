@@ -8,7 +8,7 @@ import (
 )
 
 func TestPlaybackProgressSaveGetRetainsExactPosition(t *testing.T) {
-	store, err := NewPlaybackProgressStore(filepath.Join(t.TempDir(), "progress.json"), 365*24*time.Hour, 1024*1024)
+	store, err := NewPlaybackProgressStore(filepath.Join(t.TempDir(), "progress.json"), 1024*1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestPlaybackProgressSaveGetRetainsExactPosition(t *testing.T) {
 
 func TestPlaybackProgressGetRemovesPreviouslyStoredCompletedPosition(t *testing.T) {
 	filePath := filepath.Join(t.TempDir(), "progress.json")
-	store, err := NewPlaybackProgressStore(filePath, 365*24*time.Hour, 1024*1024)
+	store, err := NewPlaybackProgressStore(filePath, 1024*1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,9 +87,9 @@ func TestPlaybackProgressGetRemovesPreviouslyStoredCompletedPosition(t *testing.
 	}
 }
 
-func TestPlaybackProgressPrunesExpired(t *testing.T) {
+func TestPlaybackProgressRetainsOldRecords(t *testing.T) {
 	filePath := filepath.Join(t.TempDir(), "progress.json")
-	store, err := NewPlaybackProgressStore(filePath, time.Hour, 1024*1024)
+	store, err := NewPlaybackProgressStore(filePath, 1024*1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestPlaybackProgressPrunesExpired(t *testing.T) {
 	store.mu.Lock()
 	key := playbackProgressKey("user", "/video.mp4")
 	record := store.entries[key]
-	record.UpdatedAt = time.Now().Add(-2 * time.Hour)
+	record.UpdatedAt = time.Now().Add(-400 * 24 * time.Hour)
 	store.entries[key] = record
 	if err := store.persistLocked(); err != nil {
 		store.mu.Unlock()
@@ -111,10 +111,10 @@ func TestPlaybackProgressPrunesExpired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Count != 0 {
-		t.Fatalf("expected expired progress to be pruned, got %+v", stats)
+	if stats.Count != 1 {
+		t.Fatalf("expected old progress to be retained, got %+v", stats)
 	}
-	if _, err := os.Stat(filePath); !os.IsNotExist(err) {
-		t.Fatalf("expected empty progress file removed, stat err=%v", err)
+	if _, err := os.Stat(filePath); err != nil {
+		t.Fatalf("expected old progress file retained, stat err=%v", err)
 	}
 }

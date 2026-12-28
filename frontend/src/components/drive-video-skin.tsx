@@ -60,6 +60,7 @@ export function DriveVideoSkin({
   const previousPlaybackPausedRef = useRef(playback?.paused ?? false);
   const [pausedTouchControlsVisible, setPausedTouchControlsVisible] = useState<boolean | null>(null);
   const pausedTouchControlsVisibleRef = useRef<boolean | null>(null);
+  const [pointerOutsidePane, setPointerOutsidePane] = useState(false);
   controlsRef.current = controls;
   playbackPausedRef.current = playback?.paused ?? false;
   pausedTouchControlsVisibleRef.current = pausedTouchControlsVisible;
@@ -211,7 +212,9 @@ export function DriveVideoSkin({
       className={`video-skin drive-video-skin${sidePanelOpen ? " drive-video-skin--side-panel-open" : ""} ${className ?? ""}`}
       style={style}
     >
-      <div className="media-player-pane">
+      <div className="media-player-pane"
+        onPointerEnter={(event) => { if (!mobile && event.pointerType !== "touch") setPointerOutsidePane(false); }}
+        onPointerLeave={(event) => { if (!mobile && event.pointerType !== "touch") setPointerOutsidePane(true); }}>
         {children}
         <BufferingIndicator />
         <ErrorDialog />
@@ -219,7 +222,7 @@ export function DriveVideoSkin({
           nativeFullscreen={nativeFullscreen}
           sidePanelControl={sidePanelControl}
           onTimeSliderProgress={onTimeSliderProgress}
-          touchVisible={mobile ? pausedTouchControlsVisible : null}
+          visibilityOverride={mobile ? pausedTouchControlsVisible : playback?.paused && pointerOutsidePane ? false : null}
           mobile={mobile}
           showRemainingTime={showRemainingTime}
         />

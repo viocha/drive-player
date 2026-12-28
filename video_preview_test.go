@@ -5,17 +5,16 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 func TestVideoPreviewBatchRestoresCachesAcrossMissingAndBrokenItems(t *testing.T) {
 	service := newMultiAccountTestService(t)
 	var err error
-	service.videoMetadata, err = NewVideoMetadataCache(t.TempDir(), time.Hour, 1024*1024)
+	service.videoMetadata, err = NewVideoMetadataCache(t.TempDir(), 1024*1024)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.videoSnapshots, err = NewVideoSnapshotCache(t.TempDir(), time.Hour, 1024*1024)
+	service.videoSnapshots, err = NewVideoSnapshotCache(t.TempDir(), 1024*1024, 1024*1024)
 	if err != nil {
 		t.Fatal(err)
 	}

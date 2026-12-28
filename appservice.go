@@ -26,14 +26,13 @@ import (
 )
 
 const (
-	defaultVideoDataMaxAgeMinutes              = 60
 	defaultVideoDataMaxSizeMB                  = 512
-	defaultVideoMetadataMaxAgeDays             = 365
 	defaultVideoMetadataMaxSizeMB              = 16
 	defaultVideoMetadataThumbnailOffsetPercent = 50
-	defaultVideoSnapshotMaxAgeDays             = 365
+	defaultVideoCoverMaxSizeMB                 = 16
+	minVideoCoverMaxSizeMB                     = 1
+	maxVideoCoverMaxSizeMB                     = 10240
 	defaultVideoSnapshotMaxSizeMB              = 512
-	defaultPlaybackMaxAgeDays                  = 365
 	defaultPlaybackMaxSizeMB                   = 16
 	defaultFullscreenHUDEnabled                = false
 	defaultFullscreenHUDSideOffsetPX           = 0
@@ -41,18 +40,12 @@ const (
 	defaultVideoMuted                          = false
 	defaultTitleLines                          = 1
 	defaultCoverPreviewWidth                   = 480
-	minVideoMetadataMaxAgeDays                 = 1
-	maxVideoMetadataMaxAgeDays                 = 3650
 	minVideoMetadataMaxSizeMB                  = 16
 	maxVideoMetadataMaxSizeMB                  = 10240
 	minVideoMetadataThumbnailOffsetPercent     = 0
 	maxVideoMetadataThumbnailOffsetPercent     = 100
-	minVideoSnapshotMaxAgeDays                 = 1
-	maxVideoSnapshotMaxAgeDays                 = 3650
 	minVideoSnapshotMaxSizeMB                  = 64
 	maxVideoSnapshotMaxSizeMB                  = 10240
-	minPlaybackMaxAgeDays                      = 1
-	maxPlaybackMaxAgeDays                      = 3650
 	minPlaybackMaxSizeMB                       = 1
 	maxPlaybackMaxSizeMB                       = 1024
 	minFullscreenHUDSideOffsetPX               = 0
@@ -65,17 +58,14 @@ type AppState struct {
 	CoverPreviewWidth                   int                  `json:"coverPreviewWidth"`
 	TitleLines                          int                  `json:"titleLines"`
 	FileSort                            string               `json:"fileSort"`
-	VideoDataMaxAgeMinutes              int                  `json:"videoDataMaxAgeMinutes"`
 	VideoDataMaxSizeMB                  int                  `json:"videoDataMaxSizeMB"`
 	Connected                           bool                 `json:"connected"`
 	Accounts                            []WebDAVAccountState `json:"accounts"`
 	ActiveAccountID                     string               `json:"activeAccountId"`
-	VideoMetadataMaxAgeDays             int                  `json:"videoMetadataMaxAgeDays"`
 	VideoMetadataMaxSizeMB              int                  `json:"videoMetadataMaxSizeMB"`
 	VideoMetadataThumbnailOffsetPercent int                  `json:"videoMetadataThumbnailOffsetPercent"`
-	VideoSnapshotMaxAgeDays             int                  `json:"videoSnapshotMaxAgeDays"`
+	VideoCoverMaxSizeMB                 int                  `json:"videoCoverMaxSizeMB"`
 	VideoSnapshotMaxSizeMB              int                  `json:"videoSnapshotMaxSizeMB"`
-	PlaybackMaxAgeDays                  int                  `json:"playbackMaxAgeDays"`
 	PlaybackMaxSizeMB                   int                  `json:"playbackMaxSizeMB"`
 	FullscreenHUDEnabled                bool                 `json:"fullscreenHudEnabled"`
 	FullscreenHUDSideOffsetPX           int                  `json:"fullscreenHudSideOffsetPx"`
@@ -114,16 +104,13 @@ type diskConfig struct {
 	CoverPreviewWidth                   int             `json:"coverPreviewWidth"`
 	TitleLines                          int             `json:"titleLines"`
 	FileSort                            string          `json:"fileSort"`
-	VideoDataMaxAgeMinutes              int             `json:"videoDataMaxAgeMinutes"`
 	VideoDataMaxSizeMB                  int             `json:"videoDataMaxSizeMB"`
 	Accounts                            []WebDAVAccount `json:"accounts"`
 	ActiveAccountID                     string          `json:"activeAccountId"`
-	VideoMetadataMaxAgeDays             int             `json:"videoMetadataMaxAgeDays"`
 	VideoMetadataMaxSizeMB              int             `json:"videoMetadataMaxSizeMB"`
 	VideoMetadataThumbnailOffsetPercent int             `json:"videoMetadataThumbnailOffsetPercent"`
-	VideoSnapshotMaxAgeDays             int             `json:"videoSnapshotMaxAgeDays"`
+	VideoCoverMaxSizeMB                 int             `json:"videoCoverMaxSizeMB"`
 	VideoSnapshotMaxSizeMB              int             `json:"videoSnapshotMaxSizeMB"`
-	PlaybackMaxAgeDays                  int             `json:"playbackMaxAgeDays"`
 	PlaybackMaxSizeMB                   int             `json:"playbackMaxSizeMB"`
 	FullscreenHUDEnabled                bool            `json:"fullscreenHudEnabled"`
 	FullscreenHUDSideOffsetPX           int             `json:"fullscreenHudSideOffsetPx"`
@@ -154,14 +141,11 @@ func NewAppService() (*AppService, error) {
 		CoverPreviewWidth:                   defaultCoverPreviewWidth,
 		TitleLines:                          defaultTitleLines,
 		FileSort:                            defaultFileSort,
-		VideoDataMaxAgeMinutes:              defaultVideoDataMaxAgeMinutes,
 		VideoDataMaxSizeMB:                  defaultVideoDataMaxSizeMB,
-		VideoMetadataMaxAgeDays:             defaultVideoMetadataMaxAgeDays,
 		VideoMetadataMaxSizeMB:              defaultVideoMetadataMaxSizeMB,
 		VideoMetadataThumbnailOffsetPercent: defaultVideoMetadataThumbnailOffsetPercent,
-		VideoSnapshotMaxAgeDays:             defaultVideoSnapshotMaxAgeDays,
+		VideoCoverMaxSizeMB:                 defaultVideoCoverMaxSizeMB,
 		VideoSnapshotMaxSizeMB:              defaultVideoSnapshotMaxSizeMB,
-		PlaybackMaxAgeDays:                  defaultPlaybackMaxAgeDays,
 		PlaybackMaxSizeMB:                   defaultPlaybackMaxSizeMB,
 		FullscreenHUDEnabled:                defaultFullscreenHUDEnabled,
 		FullscreenHUDSideOffsetPX:           defaultFullscreenHUDSideOffsetPX,
@@ -180,14 +164,8 @@ func NewAppService() (*AppService, error) {
 	if !validCoverPreviewWidth(config.CoverPreviewWidth) {
 		config.CoverPreviewWidth = defaultCoverPreviewWidth
 	}
-	if config.VideoDataMaxAgeMinutes < 1 || config.VideoDataMaxAgeMinutes > 10080 {
-		config.VideoDataMaxAgeMinutes = defaultVideoDataMaxAgeMinutes
-	}
 	if config.VideoDataMaxSizeMB < 0 || config.VideoDataMaxSizeMB > 10240 {
 		config.VideoDataMaxSizeMB = defaultVideoDataMaxSizeMB
-	}
-	if config.VideoMetadataMaxAgeDays < minVideoMetadataMaxAgeDays || config.VideoMetadataMaxAgeDays > maxVideoMetadataMaxAgeDays {
-		config.VideoMetadataMaxAgeDays = defaultVideoMetadataMaxAgeDays
 	}
 	if config.VideoMetadataMaxSizeMB < minVideoMetadataMaxSizeMB || config.VideoMetadataMaxSizeMB > maxVideoMetadataMaxSizeMB {
 		config.VideoMetadataMaxSizeMB = defaultVideoMetadataMaxSizeMB
@@ -195,14 +173,11 @@ func NewAppService() (*AppService, error) {
 	if config.VideoMetadataThumbnailOffsetPercent < minVideoMetadataThumbnailOffsetPercent || config.VideoMetadataThumbnailOffsetPercent > maxVideoMetadataThumbnailOffsetPercent {
 		config.VideoMetadataThumbnailOffsetPercent = defaultVideoMetadataThumbnailOffsetPercent
 	}
-	if config.VideoSnapshotMaxAgeDays < minVideoSnapshotMaxAgeDays || config.VideoSnapshotMaxAgeDays > maxVideoSnapshotMaxAgeDays {
-		config.VideoSnapshotMaxAgeDays = defaultVideoSnapshotMaxAgeDays
+	if config.VideoCoverMaxSizeMB < minVideoCoverMaxSizeMB || config.VideoCoverMaxSizeMB > maxVideoCoverMaxSizeMB {
+		config.VideoCoverMaxSizeMB = defaultVideoCoverMaxSizeMB
 	}
 	if config.VideoSnapshotMaxSizeMB < minVideoSnapshotMaxSizeMB || config.VideoSnapshotMaxSizeMB > maxVideoSnapshotMaxSizeMB {
 		config.VideoSnapshotMaxSizeMB = defaultVideoSnapshotMaxSizeMB
-	}
-	if config.PlaybackMaxAgeDays < minPlaybackMaxAgeDays || config.PlaybackMaxAgeDays > maxPlaybackMaxAgeDays {
-		config.PlaybackMaxAgeDays = defaultPlaybackMaxAgeDays
 	}
 	if config.PlaybackMaxSizeMB < minPlaybackMaxSizeMB || config.PlaybackMaxSizeMB > maxPlaybackMaxSizeMB {
 		config.PlaybackMaxSizeMB = defaultPlaybackMaxSizeMB
@@ -217,7 +192,7 @@ func NewAppService() (*AppService, error) {
 	videoSnapshotDirectory := filepath.Join(filepath.Dir(configPath), "video-snapshots")
 	videoSnapshotCache, err := NewVideoSnapshotCache(
 		videoSnapshotDirectory,
-		time.Duration(config.VideoSnapshotMaxAgeDays)*24*time.Hour,
+		int64(config.VideoCoverMaxSizeMB)*1024*1024,
 		int64(config.VideoSnapshotMaxSizeMB)*1024*1024,
 	)
 	if err != nil {
@@ -226,7 +201,7 @@ func NewAppService() (*AppService, error) {
 	metadataDirectory := filepath.Join(filepath.Dir(configPath), "video-metadata")
 	videoMetadataCache, err := NewVideoMetadataCache(
 		metadataDirectory,
-		time.Duration(config.VideoMetadataMaxAgeDays)*24*time.Hour,
+
 		int64(config.VideoMetadataMaxSizeMB)*1024*1024,
 	)
 	if err != nil {
@@ -234,14 +209,14 @@ func NewAppService() (*AppService, error) {
 	}
 	playbackProgress, err := NewPlaybackProgressStore(
 		filepath.Join(filepath.Dir(configPath), "playback-progress.json"),
-		time.Duration(config.PlaybackMaxAgeDays)*24*time.Hour,
+
 		int64(config.PlaybackMaxSizeMB)*1024*1024,
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	videoData, err := NewVideoDataCache(filepath.Join(filepath.Dir(configPath), "video-data"), time.Duration(config.VideoDataMaxAgeMinutes)*time.Minute, int64(config.VideoDataMaxSizeMB)*1024*1024)
+	videoData, err := NewVideoDataCache(filepath.Join(filepath.Dir(configPath), "video-data"), int64(config.VideoDataMaxSizeMB)*1024*1024)
 	if err != nil {
 		return nil, err
 	}
@@ -330,17 +305,14 @@ func (s *AppService) GetState() AppState {
 		CoverPreviewWidth:                   s.config.CoverPreviewWidth,
 		TitleLines:                          s.config.TitleLines,
 		FileSort:                            s.config.FileSort,
-		VideoDataMaxAgeMinutes:              s.config.VideoDataMaxAgeMinutes,
 		VideoDataMaxSizeMB:                  s.config.VideoDataMaxSizeMB,
 		Connected:                           len(accounts) > 0 && s.config.ActiveAccountID != "",
 		Accounts:                            accounts,
 		ActiveAccountID:                     s.config.ActiveAccountID,
-		VideoMetadataMaxAgeDays:             s.config.VideoMetadataMaxAgeDays,
 		VideoMetadataMaxSizeMB:              s.config.VideoMetadataMaxSizeMB,
 		VideoMetadataThumbnailOffsetPercent: s.config.VideoMetadataThumbnailOffsetPercent,
-		VideoSnapshotMaxAgeDays:             s.config.VideoSnapshotMaxAgeDays,
+		VideoCoverMaxSizeMB:                 s.config.VideoCoverMaxSizeMB,
 		VideoSnapshotMaxSizeMB:              s.config.VideoSnapshotMaxSizeMB,
-		PlaybackMaxAgeDays:                  s.config.PlaybackMaxAgeDays,
 		PlaybackMaxSizeMB:                   s.config.PlaybackMaxSizeMB,
 		FullscreenHUDEnabled:                s.config.FullscreenHUDEnabled,
 		FullscreenHUDSideOffsetPX:           s.config.FullscreenHUDSideOffsetPX,
@@ -560,16 +532,13 @@ func (s *AppService) GetVideoDataCacheStats() (VideoDataCacheStats, error) {
 
 func (s *AppService) ClearVideoDataCache() (VideoDataCacheStats, error) { return s.videoData.Clear() }
 
-func (s *AppService) SetVideoDataSettings(maxAgeMinutes, maxSizeMB int) (AppState, error) {
-	if maxAgeMinutes < 1 || maxAgeMinutes > 10080 {
-		return AppState{}, errors.New("视频数据保留时间必须在 1 到 10080 分钟之间")
-	}
+func (s *AppService) SetVideoDataSettings(maxSizeMB int) (AppState, error) {
 	if maxSizeMB < 0 || maxSizeMB > 10240 {
 		return AppState{}, errors.New("视频流缓存上限必须在 0 到 10240 MB 之间")
 	}
 	s.mu.Lock()
 	previous := s.config
-	s.config.VideoDataMaxAgeMinutes, s.config.VideoDataMaxSizeMB = maxAgeMinutes, maxSizeMB
+	s.config.VideoDataMaxSizeMB = maxSizeMB
 	config := s.config
 	s.mu.Unlock()
 	if err := s.saveConfig(config); err != nil {
@@ -578,7 +547,7 @@ func (s *AppService) SetVideoDataSettings(maxAgeMinutes, maxSizeMB int) (AppStat
 		s.mu.Unlock()
 		return AppState{}, err
 	}
-	if err := s.videoData.SetLimits(time.Duration(maxAgeMinutes)*time.Minute, int64(maxSizeMB)*1024*1024); err != nil {
+	if err := s.videoData.SetLimits(int64(maxSizeMB) * 1024 * 1024); err != nil {
 		return AppState{}, err
 	}
 	return s.GetState(), nil
@@ -639,17 +608,14 @@ func (s *AppService) ClearVideoMetadataCache() (VideoMetadataCacheStats, error) 
 	return s.videoMetadata.Clear()
 }
 
-func (s *AppService) SetVideoMetadataSettings(maxAgeDays, maxSizeMB int) (AppState, error) {
-	if maxAgeDays < minVideoMetadataMaxAgeDays || maxAgeDays > maxVideoMetadataMaxAgeDays {
-		return AppState{}, fmt.Errorf("视频元信息保留时间必须在 %d 到 %d 天之间", minVideoMetadataMaxAgeDays, maxVideoMetadataMaxAgeDays)
-	}
+func (s *AppService) SetVideoMetadataSettings(maxSizeMB int) (AppState, error) {
 	if maxSizeMB < minVideoMetadataMaxSizeMB || maxSizeMB > maxVideoMetadataMaxSizeMB {
 		return AppState{}, fmt.Errorf("视频元信息缓存上限必须在 %d 到 %d MB 之间", minVideoMetadataMaxSizeMB, maxVideoMetadataMaxSizeMB)
 	}
 
 	s.mu.Lock()
 	previous := s.config
-	s.config.VideoMetadataMaxAgeDays = maxAgeDays
+
 	s.config.VideoMetadataMaxSizeMB = maxSizeMB
 	config := s.config
 	s.mu.Unlock()
@@ -660,7 +626,7 @@ func (s *AppService) SetVideoMetadataSettings(maxAgeDays, maxSizeMB int) (AppSta
 		s.mu.Unlock()
 		return AppState{}, err
 	}
-	if err := s.videoMetadata.SetLimits(time.Duration(maxAgeDays)*24*time.Hour, int64(maxSizeMB)*1024*1024); err != nil {
+	if err := s.videoMetadata.SetLimits(int64(maxSizeMB) * 1024 * 1024); err != nil {
 		return AppState{}, err
 	}
 	return s.GetState(), nil
@@ -715,21 +681,26 @@ func (s *AppService) ClearVideoSnapshotCache() (VideoSnapshotCacheStats, error) 
 	return s.videoSnapshots.Clear()
 }
 
-func (s *AppService) SetVideoSnapshotSettings(maxAgeDays, maxSizeMB, offsetPercent int) (AppState, error) {
+func (s *AppService) ClearVideoCoverCache() (VideoSnapshotCacheStats, error) {
+	return s.videoSnapshots.ClearCovers()
+}
+
+func (s *AppService) ClearVideoKeyframeCache() (VideoSnapshotCacheStats, error) {
+	return s.videoSnapshots.ClearSnapshots()
+}
+
+func (s *AppService) SetVideoCoverSettings(maxSizeMB, offsetPercent int) (AppState, error) {
 	if offsetPercent < minVideoMetadataThumbnailOffsetPercent || offsetPercent > maxVideoMetadataThumbnailOffsetPercent {
 		return AppState{}, fmt.Errorf("封面截帧位置必须在 %d%% 到 %d%% 之间", minVideoMetadataThumbnailOffsetPercent, maxVideoMetadataThumbnailOffsetPercent)
 	}
-	if maxAgeDays < minVideoSnapshotMaxAgeDays || maxAgeDays > maxVideoSnapshotMaxAgeDays {
-		return AppState{}, fmt.Errorf("视频关键帧保留时间必须在 %d 到 %d 天之间", minVideoSnapshotMaxAgeDays, maxVideoSnapshotMaxAgeDays)
-	}
-	if maxSizeMB < minVideoSnapshotMaxSizeMB || maxSizeMB > maxVideoSnapshotMaxSizeMB {
-		return AppState{}, fmt.Errorf("视频关键帧缓存上限必须在 %d 到 %d MB 之间", minVideoSnapshotMaxSizeMB, maxVideoSnapshotMaxSizeMB)
+	if maxSizeMB < minVideoCoverMaxSizeMB || maxSizeMB > maxVideoCoverMaxSizeMB {
+		return AppState{}, fmt.Errorf("视频封面缓存上限必须在 %d 到 %d MB 之间", minVideoCoverMaxSizeMB, maxVideoCoverMaxSizeMB)
 	}
 
 	s.mu.Lock()
 	previous := s.config
-	s.config.VideoSnapshotMaxAgeDays = maxAgeDays
-	s.config.VideoSnapshotMaxSizeMB = maxSizeMB
+
+	s.config.VideoCoverMaxSizeMB = maxSizeMB
 	s.config.VideoMetadataThumbnailOffsetPercent = offsetPercent
 	config := s.config
 	s.mu.Unlock()
@@ -740,12 +711,41 @@ func (s *AppService) SetVideoSnapshotSettings(maxAgeDays, maxSizeMB, offsetPerce
 		s.mu.Unlock()
 		return AppState{}, err
 	}
-	if err := s.videoSnapshots.SetLimits(time.Duration(maxAgeDays)*24*time.Hour, int64(maxSizeMB)*1024*1024); err != nil {
+	if err := s.videoSnapshots.SetCoverLimits(int64(maxSizeMB) * 1024 * 1024); err != nil {
 		s.mu.Lock()
 		s.config = previous
 		s.mu.Unlock()
 		_ = s.saveConfig(previous)
-		_ = s.videoSnapshots.SetLimits(time.Duration(previous.VideoSnapshotMaxAgeDays)*24*time.Hour, int64(previous.VideoSnapshotMaxSizeMB)*1024*1024)
+		_ = s.videoSnapshots.SetCoverLimits(int64(previous.VideoCoverMaxSizeMB) * 1024 * 1024)
+		return AppState{}, err
+	}
+	return s.GetState(), nil
+}
+
+func (s *AppService) SetVideoSnapshotSettings(maxSizeMB int) (AppState, error) {
+	if maxSizeMB < minVideoSnapshotMaxSizeMB || maxSizeMB > maxVideoSnapshotMaxSizeMB {
+		return AppState{}, fmt.Errorf("视频关键帧缓存上限必须在 %d 到 %d MB 之间", minVideoSnapshotMaxSizeMB, maxVideoSnapshotMaxSizeMB)
+	}
+
+	s.mu.Lock()
+	previous := s.config
+
+	s.config.VideoSnapshotMaxSizeMB = maxSizeMB
+	config := s.config
+	s.mu.Unlock()
+
+	if err := s.saveConfig(config); err != nil {
+		s.mu.Lock()
+		s.config = previous
+		s.mu.Unlock()
+		return AppState{}, err
+	}
+	if err := s.videoSnapshots.SetSnapshotLimits(int64(maxSizeMB) * 1024 * 1024); err != nil {
+		s.mu.Lock()
+		s.config = previous
+		s.mu.Unlock()
+		_ = s.saveConfig(previous)
+		_ = s.videoSnapshots.SetSnapshotLimits(int64(previous.VideoSnapshotMaxSizeMB) * 1024 * 1024)
 		return AppState{}, err
 	}
 	return s.GetState(), nil
@@ -775,17 +775,14 @@ func (s *AppService) ClearPlaybackProgress() (PlaybackProgressStats, error) {
 	return s.progress.Clear()
 }
 
-func (s *AppService) SetPlaybackProgressSettings(maxAgeDays, maxSizeMB int) (AppState, error) {
-	if maxAgeDays < minPlaybackMaxAgeDays || maxAgeDays > maxPlaybackMaxAgeDays {
-		return AppState{}, fmt.Errorf("播放进度保留时间必须在 %d 到 %d 天之间", minPlaybackMaxAgeDays, maxPlaybackMaxAgeDays)
-	}
+func (s *AppService) SetPlaybackProgressSettings(maxSizeMB int) (AppState, error) {
 	if maxSizeMB < minPlaybackMaxSizeMB || maxSizeMB > maxPlaybackMaxSizeMB {
 		return AppState{}, fmt.Errorf("播放进度存储上限必须在 %d 到 %d MB 之间", minPlaybackMaxSizeMB, maxPlaybackMaxSizeMB)
 	}
 
 	s.mu.Lock()
 	previous := s.config
-	s.config.PlaybackMaxAgeDays = maxAgeDays
+
 	s.config.PlaybackMaxSizeMB = maxSizeMB
 	config := s.config
 	s.mu.Unlock()
@@ -796,12 +793,12 @@ func (s *AppService) SetPlaybackProgressSettings(maxAgeDays, maxSizeMB int) (App
 		s.mu.Unlock()
 		return AppState{}, err
 	}
-	if err := s.progress.SetLimits(time.Duration(maxAgeDays)*24*time.Hour, int64(maxSizeMB)*1024*1024); err != nil {
+	if err := s.progress.SetLimits(int64(maxSizeMB) * 1024 * 1024); err != nil {
 		s.mu.Lock()
 		s.config = previous
 		s.mu.Unlock()
 		_ = s.saveConfig(previous)
-		_ = s.progress.SetLimits(time.Duration(previous.PlaybackMaxAgeDays)*24*time.Hour, int64(previous.PlaybackMaxSizeMB)*1024*1024)
+		_ = s.progress.SetLimits(int64(previous.PlaybackMaxSizeMB) * 1024 * 1024)
 		return AppState{}, err
 	}
 	return s.GetState(), nil

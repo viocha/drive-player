@@ -376,7 +376,7 @@ function VideoSnapshotPane({
                 type="button"
                 variant="ghost"
                 className="relative h-auto w-full overflow-hidden rounded-md p-0"
-                title={`跳转到 ${formatPlayerTime(snapshot.position)}`}
+                aria-label={`跳转到 ${formatPlayerTime(snapshot.position)}`}
                 onClick={() => onJump(snapshot.position)}
               >
                 <img
@@ -1842,7 +1842,7 @@ function App() {
   const [videoMetadataStats, setVideoMetadataStats] = useState<VideoMetadataCacheStats>({ count: 0, totalBytes: 0 });
   const [refreshingVideoMetadataPaths, setRefreshingVideoMetadataPaths] = useState<Set<string>>(() => new Set());
   const [refreshingVideoCoverPaths, setRefreshingVideoCoverPaths] = useState<Set<string>>(() => new Set());
-  const [videoSnapshotStats, setVideoSnapshotStats] = useState<VideoSnapshotCacheStats>({ count: 0, totalBytes: 0 });
+  const [videoSnapshotStats, setVideoSnapshotStats] = useState<VideoSnapshotCacheStats>({ count: 0, totalBytes: 0, coverCount: 0, coverBytes: 0, snapshotCount: 0, snapshotBytes: 0 });
   const [playbackProgressStats, setPlaybackProgressStats] = useState<PlaybackProgressStats>({ count: 0, totalBytes: 0 });
   const [providerBrowseStats, setAccountBrowseStats] = useState<Record<WebDAVAccountID, AccountBrowseStats>>({});
   const [currentPath, setCurrentPath] = useState("/");
@@ -1875,12 +1875,14 @@ function App() {
 
   const [directoryCacheTTLInput, setDirectoryCacheTTLInput] = useState(String(directoryCacheSettings.ttlMinutes));
   const [directoryCacheMaxSizeInput, setDirectoryCacheMaxSizeInput] = useState(String(directoryCacheSettings.maxSizeMB));
-  const [videoMetadataMaxAgeInput, setVideoMetadataMaxAgeInput] = useState("30");
+
   const [videoMetadataMaxSizeInput, setVideoMetadataMaxSizeInput] = useState("16");
   const [videoMetadataThumbnailOffsetPercentInput, setVideoMetadataThumbnailOffsetPercentInput] = useState("50");
-  const [videoSnapshotMaxAgeInput, setVideoSnapshotMaxAgeInput] = useState("30");
+  const [videoCoverMaxSizeInput, setVideoCoverMaxSizeInput] = useState("16");
+
+
   const [videoSnapshotMaxSizeInput, setVideoSnapshotMaxSizeInput] = useState("512");
-  const [playbackMaxAgeInput, setPlaybackMaxAgeInput] = useState("365");
+
   const [playbackMaxSizeInput, setPlaybackMaxSizeInput] = useState("16");
   const [mobileLongPressRateInput, setMobileLongPressRateInput] = useState("3");
   const [fullscreenHUDEnabledInput, setFullscreenHUDEnabledInput] = useState(false);
@@ -1945,12 +1947,10 @@ function App() {
 
   const syncBackendState = useCallback((nextState: AppState) => {
     setState(nextState);
-    setVideoMetadataMaxAgeInput(String(nextState.videoMetadataMaxAgeDays));
     setVideoMetadataMaxSizeInput(String(nextState.videoMetadataMaxSizeMB));
     setVideoMetadataThumbnailOffsetPercentInput(String(nextState.videoMetadataThumbnailOffsetPercent));
-    setVideoSnapshotMaxAgeInput(String(nextState.videoSnapshotMaxAgeDays));
+    setVideoCoverMaxSizeInput(String(nextState.videoCoverMaxSizeMB));
     setVideoSnapshotMaxSizeInput(String(nextState.videoSnapshotMaxSizeMB));
-    setPlaybackMaxAgeInput(String(nextState.playbackMaxAgeDays));
     setPlaybackMaxSizeInput(String(nextState.playbackMaxSizeMB));
     setMobileLongPressRateInput(String(nextState.mobileLongPressRate));
     setFullscreenHUDEnabledInput(nextState.fullscreenHudEnabled);
@@ -2729,16 +2729,15 @@ function App() {
   };
 
   const saveVideoMetadataSettings = async () => {
-    const maxAgeDays = Number.parseInt(videoMetadataMaxAgeInput, 10);
+
     const maxSizeMB = Number.parseInt(videoMetadataMaxSizeInput, 10);
-    if (![maxAgeDays, maxSizeMB].every(Number.isFinite)) {
+    if (!Number.isFinite(maxSizeMB)) {
       toast.add({ title: "设置无效", description: "请输入有效的视频元信息缓存设置", type: "error" });
       return;
     }
     try {
-      const nextState = await AppService.SetVideoMetadataSettings(maxAgeDays, maxSizeMB);
+      const nextState = await AppService.SetVideoMetadataSettings(maxSizeMB);
       setState(nextState);
-      setVideoMetadataMaxAgeInput(String(nextState.videoMetadataMaxAgeDays));
       setVideoMetadataMaxSizeInput(String(nextState.videoMetadataMaxSizeMB));
       await refreshVideoMetadataStats();
     } catch (err) {
@@ -2757,27 +2756,25 @@ function App() {
     }
   };
 
-  const saveVideoSnapshotSettings = async () => {
+  const saveVideoCoverSettings = async () => {
     if (!state) return;
-    const maxAgeDays = Number.parseInt(videoSnapshotMaxAgeInput, 10);
-    const maxSizeMB = Number.parseInt(videoSnapshotMaxSizeInput, 10);
+
+    const maxSizeMB = Number.parseInt(videoCoverMaxSizeInput, 10);
     const offsetPercent = Number.parseInt(videoMetadataThumbnailOffsetPercentInput, 10);
     if (!Number.isInteger(offsetPercent) || offsetPercent < 0 || offsetPercent > 100) {
       toast.add({ title: "设置无效", description: "封面截帧位置必须在 0% 到 100% 之间", type: "error" });
       return;
     }
-    if (!Number.isInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > 3650) {
-      toast.add({ title: "设置无效", description: "视频关键帧保留时间必须在 1 到 3650 天之间", type: "error" });
-      return;
-    }
-    if (!Number.isInteger(maxSizeMB) || maxSizeMB < 64 || maxSizeMB > 10240) {
-      toast.add({ title: "设置无效", description: "视频关键帧缓存上限必须在 64 到 10240 MB 之间", type: "error" });
+    if (!Number.isInteger(maxSizeMB) || maxSizeMB < 1 || maxSizeMB > 10240) {
+      toast.add({ title: "设置无效", description: "视频封面缓存上限必须在 1 到 10240 MB 之间", type: "error" });
       return;
     }
     try {
       const previousOffset = state.videoMetadataThumbnailOffsetPercent;
-      const nextState = await AppService.SetVideoSnapshotSettings(maxAgeDays, maxSizeMB, offsetPercent);
-      syncBackendState(nextState);
+      const nextState = await AppService.SetVideoCoverSettings(maxSizeMB, offsetPercent);
+      setState(nextState);
+      setVideoCoverMaxSizeInput(String(nextState.videoCoverMaxSizeMB));
+      setVideoMetadataThumbnailOffsetPercentInput(String(nextState.videoMetadataThumbnailOffsetPercent));
       if (previousOffset !== offsetPercent) {
         setThumbnailImages({});
         for (const session of Object.values(accountBrowseSessions.current)) session.thumbnailImages = {};
@@ -2789,9 +2786,27 @@ function App() {
     }
   };
 
-  const clearVideoSnapshotCache = async () => {
+  const saveVideoSnapshotSettings = async () => {
+    if (!state) return;
+
+    const maxSizeMB = Number.parseInt(videoSnapshotMaxSizeInput, 10);
+    if (!Number.isInteger(maxSizeMB) || maxSizeMB < 64 || maxSizeMB > 10240) {
+      toast.add({ title: "设置无效", description: "视频关键帧缓存上限必须在 64 到 10240 MB 之间", type: "error" });
+      return;
+    }
     try {
-      setVideoSnapshotStats(await AppService.ClearVideoSnapshotCache());
+      const nextState = await AppService.SetVideoSnapshotSettings(maxSizeMB);
+      setState(nextState);
+      setVideoSnapshotMaxSizeInput(String(nextState.videoSnapshotMaxSizeMB));
+      await refreshVideoSnapshotStats();
+    } catch (err) {
+      toast.add({ title: "保存失败", description: errorMessage(err), type: "error" });
+    }
+  };
+
+  const clearVideoCoverCache = async () => {
+    try {
+      setVideoSnapshotStats(await AppService.ClearVideoCoverCache());
       setThumbnailImages({});
       for (const session of Object.values(accountBrowseSessions.current)) session.thumbnailImages = {};
       videoMetadataReloadNeeded.current = true;
@@ -2800,21 +2815,24 @@ function App() {
     }
   };
 
-  const savePlaybackProgressSettings = async () => {
-    const maxAgeDays = Number.parseInt(playbackMaxAgeInput, 10);
-    const maxSizeMB = Number.parseInt(playbackMaxSizeInput, 10);
-    if (!Number.isInteger(maxAgeDays) || maxAgeDays < 1 || maxAgeDays > 3650) {
-      toast.add({ title: "设置无效", description: "播放进度保留时间必须在 1 到 3650 天之间", type: "error" });
-      return;
+  const clearVideoKeyframeCache = async () => {
+    try {
+      setVideoSnapshotStats(await AppService.ClearVideoKeyframeCache());
+    } catch (err) {
+      toast.add({ title: "清空失败", description: errorMessage(err), type: "error" });
     }
+  };
+
+  const savePlaybackProgressSettings = async () => {
+
+    const maxSizeMB = Number.parseInt(playbackMaxSizeInput, 10);
     if (!Number.isInteger(maxSizeMB) || maxSizeMB < 1 || maxSizeMB > 1024) {
       toast.add({ title: "设置无效", description: "播放进度存储上限必须在 1 到 1024 MB 之间", type: "error" });
       return;
     }
     try {
-      const nextState = await AppService.SetPlaybackProgressSettings(maxAgeDays, maxSizeMB);
+      const nextState = await AppService.SetPlaybackProgressSettings(maxSizeMB);
       setState(nextState);
-      setPlaybackMaxAgeInput(String(nextState.playbackMaxAgeDays));
       setPlaybackMaxSizeInput(String(nextState.playbackMaxSizeMB));
       await refreshPlaybackProgressStats();
     } catch (err) {
@@ -3006,14 +3024,13 @@ function App() {
     Number.parseInt(directoryCacheTTLInput, 10) !== directoryCacheSettings.ttlMinutes ||
     Number.parseInt(directoryCacheMaxSizeInput, 10) !== directoryCacheSettings.maxSizeMB;
   const videoMetadataSettingsChanged =
-    Number.parseInt(videoMetadataMaxAgeInput, 10) !== state.videoMetadataMaxAgeDays ||
     Number.parseInt(videoMetadataMaxSizeInput, 10) !== state.videoMetadataMaxSizeMB;
-  const videoSnapshotSettingsChanged =
-    Number.parseInt(videoSnapshotMaxAgeInput, 10) !== state.videoSnapshotMaxAgeDays ||
-    Number.parseInt(videoSnapshotMaxSizeInput, 10) !== state.videoSnapshotMaxSizeMB ||
+  const videoCoverSettingsChanged =
+    Number.parseInt(videoCoverMaxSizeInput, 10) !== state.videoCoverMaxSizeMB ||
     Number.parseInt(videoMetadataThumbnailOffsetPercentInput, 10) !== state.videoMetadataThumbnailOffsetPercent;
+  const videoSnapshotSettingsChanged =
+    Number.parseInt(videoSnapshotMaxSizeInput, 10) !== state.videoSnapshotMaxSizeMB;
   const playbackProgressSettingsChanged =
-    Number.parseInt(playbackMaxAgeInput, 10) !== state.playbackMaxAgeDays ||
     Number.parseInt(playbackMaxSizeInput, 10) !== state.playbackMaxSizeMB;
   const mobileLongPressRateChanged =
     Number.parseFloat(mobileLongPressRateInput) !== state.mobileLongPressRate;
@@ -3455,17 +3472,6 @@ function App() {
                 <CardContent className="space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="grid gap-2">
-                      <Label htmlFor="directory-cache-ttl">文件列表缓存时间（分钟）</Label>
-                      <Input
-                        id="directory-cache-ttl"
-                        type="number"
-                        min={1}
-                        max={1440}
-                        value={directoryCacheTTLInput}
-                        onChange={(event) => setDirectoryCacheTTLInput(event.target.value)}
-                      />
-                    </div>
-                    <div className="grid gap-2">
                       <Label htmlFor="directory-cache-max-size">每个网盘大小上限（MB）</Label>
                       <Input
                         id="directory-cache-max-size"
@@ -3474,6 +3480,17 @@ function App() {
                         max={1024}
                         value={directoryCacheMaxSizeInput}
                         onChange={(event) => setDirectoryCacheMaxSizeInput(event.target.value)}
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="directory-cache-ttl">文件列表缓存时间（分钟）</Label>
+                      <Input
+                        id="directory-cache-ttl"
+                        type="number"
+                        min={1}
+                        max={1440}
+                        value={directoryCacheTTLInput}
+                        onChange={(event) => setDirectoryCacheTTLInput(event.target.value)}
                       />
                     </div>
                   </div>
@@ -3519,7 +3536,7 @@ function App() {
                 </CardContent>
               </Card>
 
-              <VideoDataCacheSettings maxAgeMinutes={state.videoDataMaxAgeMinutes} maxSizeMB={state.videoDataMaxSizeMB} onSave={syncBackendState} />
+              <VideoDataCacheSettings maxSizeMB={state.videoDataMaxSizeMB} onSave={syncBackendState} />
 
               <Card>
                 <CardHeader>
@@ -3527,17 +3544,6 @@ function App() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="grid gap-2">
-                      <Label htmlFor="video-metadata-max-age">最长保留时间（天）</Label>
-                      <Input
-                        id="video-metadata-max-age"
-                        type="number"
-                        min={1}
-                        max={3650}
-                        value={videoMetadataMaxAgeInput}
-                        onChange={(event) => setVideoMetadataMaxAgeInput(event.target.value)}
-                      />
-                    </div>
                     <div className="grid gap-2">
                       <Label htmlFor="video-metadata-max-size">总大小上限（MB）</Label>
                       <Input
@@ -3581,65 +3587,59 @@ function App() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle>视频关键帧缓存</CardTitle>
+                  <CardTitle>视频封面缓存</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-2">
+                      <Label htmlFor="video-cover-max-size">总大小上限（MB）</Label>
+                      <Input id="video-cover-max-size" type="number" min={1} max={10240} value={videoCoverMaxSizeInput} onChange={(event) => setVideoCoverMaxSizeInput(event.target.value)} />
+                    </div>
                     <div className="grid gap-2">
                       <Label htmlFor="video-metadata-thumbnail-offset">封面截帧位置（%）</Label>
-                      <Input
-                        id="video-metadata-thumbnail-offset"
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={videoMetadataThumbnailOffsetPercentInput}
-                        onChange={(event) => setVideoMetadataThumbnailOffsetPercentInput(event.target.value)}
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="video-snapshot-max-age">最长保留时间（天）</Label>
-                      <Input
-                        id="video-snapshot-max-age"
-                        type="number"
-                        min={1}
-                        max={3650}
-                        value={videoSnapshotMaxAgeInput}
-                        onChange={(event) => setVideoSnapshotMaxAgeInput(event.target.value)}
-                      />
-                    </div>
-                    <div className="grid gap-2">
-                      <Label htmlFor="video-snapshot-max-size">总大小上限（MB）</Label>
-                      <Input
-                        id="video-snapshot-max-size"
-                        type="number"
-                        min={64}
-                        max={10240}
-                        value={videoSnapshotMaxSizeInput}
-                        onChange={(event) => setVideoSnapshotMaxSizeInput(event.target.value)}
-                      />
+                      <Input id="video-metadata-thumbnail-offset" type="number" min={0} max={100} value={videoMetadataThumbnailOffsetPercentInput} onChange={(event) => setVideoMetadataThumbnailOffsetPercentInput(event.target.value)} />
                     </div>
                   </div>
-                  <Button
-                    onClick={() => void saveVideoSnapshotSettings()}
-                    disabled={!videoSnapshotSettingsChanged}
-                  >
-                    保存
-                  </Button>
+                  <Button onClick={() => void saveVideoCoverSettings()} disabled={!videoCoverSettingsChanged}>保存</Button>
                   <Separator />
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span>空间占用</span>
                       <Badge variant="outline">
-                        {videoSnapshotStats.totalBytes === 0 ? "0 B" : formatSize(videoSnapshotStats.totalBytes)} / {state.videoSnapshotMaxSizeMB} MB
+                        {videoSnapshotStats.coverBytes === 0 ? "0 B" : formatSize(videoSnapshotStats.coverBytes)} / {state.videoCoverMaxSizeMB} MB
                       </Badge>
-                      <Badge variant="outline">{videoSnapshotStats.count} 张</Badge>
+                      <Badge variant="outline">{videoSnapshotStats.coverCount} 张</Badge>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void clearVideoSnapshotCache()}
-                      disabled={videoSnapshotStats.count === 0}
-                    >
+                    <Button variant="outline" size="sm" onClick={() => void clearVideoCoverCache()} disabled={videoSnapshotStats.coverCount === 0}>
+                      <Trash2 />
+                      清空
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>关键帧截图缓存</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-2">
+                      <Label htmlFor="video-snapshot-max-size">总大小上限（MB）</Label>
+                      <Input id="video-snapshot-max-size" type="number" min={64} max={10240} value={videoSnapshotMaxSizeInput} onChange={(event) => setVideoSnapshotMaxSizeInput(event.target.value)} />
+                    </div>
+                  </div>
+                  <Button onClick={() => void saveVideoSnapshotSettings()} disabled={!videoSnapshotSettingsChanged}>保存</Button>
+                  <Separator />
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span>空间占用</span>
+                      <Badge variant="outline">
+                        {videoSnapshotStats.snapshotBytes === 0 ? "0 B" : formatSize(videoSnapshotStats.snapshotBytes)} / {state.videoSnapshotMaxSizeMB} MB
+                      </Badge>
+                      <Badge variant="outline">{videoSnapshotStats.snapshotCount} 张</Badge>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={() => void clearVideoKeyframeCache()} disabled={videoSnapshotStats.snapshotCount === 0}>
                       <Trash2 />
                       清空
                     </Button>
@@ -3653,17 +3653,6 @@ function App() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="grid gap-2">
-                      <Label htmlFor="playback-max-age">最长保留时间（天）</Label>
-                      <Input
-                        id="playback-max-age"
-                        type="number"
-                        min={1}
-                        max={3650}
-                        value={playbackMaxAgeInput}
-                        onChange={(event) => setPlaybackMaxAgeInput(event.target.value)}
-                      />
-                    </div>
                     <div className="grid gap-2">
                       <Label htmlFor="playback-max-size">总大小上限（MB）</Label>
                       <Input

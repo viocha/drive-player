@@ -19,7 +19,7 @@ export interface DefaultVideoControlsProps {
   nativeFullscreen?: { active: boolean; onToggle: () => void };
   sidePanelControl?: { active: boolean; onToggle: () => void };
   onTimeSliderProgress?: (progress: { position: number; duration: number; dragging: boolean }) => void;
-  touchVisible?: boolean | null;
+  visibilityOverride?: boolean | null;
   mobile?: boolean;
   showRemainingTime?: boolean;
 }
@@ -44,9 +44,9 @@ function SidePanelControl({ active, onToggle }: { active: boolean; onToggle: () 
   </ButtonTooltip>;
 }
 
-export function DefaultVideoControls({ renderThumbnail, nativeFullscreen, sidePanelControl, onTimeSliderProgress, touchVisible, mobile = false, showRemainingTime = false }: DefaultVideoControlsProps = {}) {
+export function DefaultVideoControls({ renderThumbnail, nativeFullscreen, sidePanelControl, onTimeSliderProgress, visibilityOverride, mobile = false, showRemainingTime = false }: DefaultVideoControlsProps = {}) {
   const fullscreenControl = nativeFullscreen ? <NativeFullscreenControl {...nativeFullscreen} /> : <ButtonTooltip side="top"><FullscreenButton /></ButtonTooltip>;
-  const visible = (state: { visible: boolean; userActive: boolean }) => touchVisible ?? (state.visible && (!mobile || state.userActive));
+  const visible = (state: { visible: boolean; userActive: boolean }) => visibilityOverride ?? (state.visible && (!mobile || state.userActive));
   return (
     <Controls.Root>
       <Controls.Backdrop className={'video-controls-backdrop'} render={(props, state) => <div {...props} data-visible={visible(state) ? '' : undefined} />} />
