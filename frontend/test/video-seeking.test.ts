@@ -395,3 +395,38 @@ test("靠近末尾时精确定位到 duration 不能被近似位置合并", () =
   expect(f.video.paused).toBe(true);
   f.controller.destroy();
 });
+
+test("用户点击跳转与滑动松手后均隐藏加载指示，直到目标帧已呈现", () => {
+  const f = fixture();
+  void f.controller.seek(30);
+  expect(f.states.at(-1)?.userSeeking).toBe(true);
+  f.seeked();
+  expect(f.states.at(-1)?.userSeeking).toBe(true);
+  f.present();
+  expect(f.states.at(-1)?.userSeeking).toBe(true);
+  f.paint();
+  expect(f.states.at(-1)?.userSeeking).toBe(false);
+  f.controller.beginScrub();
+  expect(f.states.at(-1)?.userSeeking).toBe(true);
+  f.controller.preview(45);
+  f.controller.endScrub();
+  expect(f.states.at(-1)?.scrubbing).toBe(false);
+  expect(f.states.at(-1)?.userSeeking).toBe(true);
+  f.finish();
+  expect(f.states.at(-1)?.userSeeking).toBe(false);
+  f.controller.destroy();
+});
+
+test("原生恢复位置和普通加载不隐藏 Spinner，定位失败后解除隐藏", () => {
+  const f = fixture();
+  f.video.currentTime = 15;
+  expect(f.states.at(-1)?.pending).toBe(true);
+  expect(f.states.at(-1)?.userSeeking).toBe(false);
+  f.seeked();
+  expect(f.states.at(-1)?.userSeeking).toBe(false);
+  void f.controller.seek(70);
+  expect(f.states.at(-1)?.userSeeking).toBe(true);
+  f.video.dispatchEvent(new Event("error"));
+  expect(f.states.at(-1)?.userSeeking).toBe(false);
+  f.controller.destroy();
+});

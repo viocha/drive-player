@@ -4,7 +4,7 @@ type SeekMedia = Pick<HTMLVideoElement, "currentTime" | "duration" | "ended" | "
   cancelVideoFrameCallback?: HTMLVideoElement["cancelVideoFrameCallback"];
 };
 
-export type VideoSeekState = { position: number; pending: boolean; scrubbing: boolean };
+export type VideoSeekState = { position: number; pending: boolean; scrubbing: boolean; userSeeking: boolean };
 type SeekTarget = { position: number; precise: boolean };
 export const VIDEO_SEEK_COMPLETE_EVENT = "drive-video-seek-complete";
 export const VIDEO_SEEK_STATE_EVENT = "drive-video-seek-state";
@@ -44,7 +44,13 @@ export function createVideoSeekController(video: SeekMedia, options: {
   const completions: Array<(position: number) => void> = [];
 
   const atEnd = (time: number) => Number.isFinite(video.duration) && video.duration > 0 && time >= video.duration;
-  const notify = () => options.onChange({ position, pending: Boolean(active || pending || video.seeking), scrubbing });
+  const notify = () => options.onChange({
+    position,
+    pending: Boolean(active || pending || video.seeking),
+    scrubbing,
+    // 含松手后的精确定位；原生恢复播放位置不属于用户发起的定位。
+    userSeeking: Boolean(scrubbing || active || pending),
+  });
   const settle = () => {
     for (const resolve of completions.splice(0)) resolve(video.currentTime);
     if (!scrubbing && playbackPaused !== null) {

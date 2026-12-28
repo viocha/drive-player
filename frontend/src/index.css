@@ -379,8 +379,8 @@ body:has([data-cover-preview-popup]) #root :is([data-cover-preview-trigger], [da
   transition: none;
 }
 
-/* 连续速览保留已呈现的画面，避免转圈动画遮住中间帧。 */
-.drive-video-skin[data-scrubbing] .media-buffering-indicator {
+/* 用户定位（点击进度条、连续速览及最后一次精确定位）保留已呈现的画面。 */
+.drive-video-skin[data-user-seeking] .media-buffering-indicator {
   visibility: hidden;
 }
 

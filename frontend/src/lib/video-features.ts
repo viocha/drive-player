@@ -51,11 +51,11 @@ const previewTimeFeature: typeof timeFeature = {
     if (!(video instanceof HTMLVideoElement)) return;
     let wasPending = false;
     const controller = createVideoSeekController(video, {
-      onChange: ({ position, pending, scrubbing }) => {
+      onChange: ({ position, pending, userSeeking }) => {
         context.set({ currentTime: position, seeking: pending });
         const container = context.target.container;
-        if (scrubbing) container?.setAttribute("data-scrubbing", "");
-        else container?.removeAttribute("data-scrubbing");
+        if (userSeeking) container?.setAttribute("data-user-seeking", "");
+        else container?.removeAttribute("data-user-seeking");
         if (!context.signal.aborted) video.dispatchEvent(new Event(VIDEO_SEEK_STATE_EVENT));
         const completed = wasPending && !pending;
         wasPending = pending;
@@ -66,7 +66,7 @@ const previewTimeFeature: typeof timeFeature = {
     context.signal.addEventListener("abort", () => {
       controller.destroy();
       videoSeekControllers.delete(video);
-      context.target.container?.removeAttribute("data-scrubbing");
+      context.target.container?.removeAttribute("data-user-seeking");
     }, { once: true });
   },
 };
