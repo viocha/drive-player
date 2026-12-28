@@ -1379,6 +1379,7 @@ function VideoPlayer({
       >
         <Player>
           <DriveVideoSkin
+            fullscreen={fullscreenActive}
             nativeFullscreen={isAndroid ? { active: nativeFullscreen, onToggle: toggleAndroidFullscreen } : undefined}
             mobile={isMobile}
             showRemainingTime={showRemainingTime}

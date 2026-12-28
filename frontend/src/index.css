@@ -440,6 +440,11 @@ body:has([data-cover-preview-popup]) #root :is([data-cover-preview-trigger], [da
   pointer-events: none;
 }
 
+/* 全屏暂停的空闲状态也隐藏视频区域光标，与播放时保持一致。 */
+@media (pointer: fine) {
+  .drive-video-skin[data-fullscreen-idle] > .media-player-pane { cursor: none; }
+}
+
 .video-mini-progress {
   position: absolute;
   right: 0;

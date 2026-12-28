@@ -34,6 +34,7 @@ export type DriveVideoSkinProps = PropsWithChildren<{
     active: boolean;
     onToggle: () => void;
   };
+  fullscreen?: boolean;
   mobile?: boolean;
   showRemainingTime?: boolean;
 }>;
@@ -43,6 +44,7 @@ export function DriveVideoSkin({
   className,
   style,
   nativeFullscreen,
+  fullscreen = false,
   mobile = false,
   showRemainingTime = false,
   onTimeSliderProgress,
@@ -64,6 +66,11 @@ export function DriveVideoSkin({
   controlsRef.current = controls;
   playbackPausedRef.current = playback?.paused ?? false;
   pausedTouchControlsVisibleRef.current = pausedTouchControlsVisible;
+  // 桌面全屏暂停时沿用 Video.js 的 userActive 空闲计时，而非等待光标离开视频区域。
+  const visibilityOverride = mobile ? pausedTouchControlsVisible
+    : !playback?.paused ? null
+    : fullscreen ? (controls ? controls.controlsVisible && controls.userActive : null)
+    : pointerOutsidePane ? false : null;
 
   useEffect(() => {
     if (mobile || !container) return;
@@ -208,6 +215,7 @@ export function DriveVideoSkin({
       tabIndex={-1}
       data-theme="default"
       data-preset="video"
+      data-fullscreen-idle={fullscreen && !mobile && visibilityOverride === false ? "" : undefined}
       onFocus={(event) => { if (event.target === event.currentTarget) event.currentTarget.blur(); }}
       className={`video-skin drive-video-skin${sidePanelOpen ? " drive-video-skin--side-panel-open" : ""} ${className ?? ""}`}
       style={style}
@@ -222,7 +230,7 @@ export function DriveVideoSkin({
           nativeFullscreen={nativeFullscreen}
           sidePanelControl={sidePanelControl}
           onTimeSliderProgress={onTimeSliderProgress}
-          visibilityOverride={mobile ? pausedTouchControlsVisible : playback?.paused && pointerOutsidePane ? false : null}
+          visibilityOverride={visibilityOverride}
           mobile={mobile}
           showRemainingTime={showRemainingTime}
         />
