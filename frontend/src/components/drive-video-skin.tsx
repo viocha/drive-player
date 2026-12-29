@@ -1,7 +1,7 @@
 import type { CSSProperties, PropsWithChildren, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Hotkey, selectControls, selectPlayback, useContainer, usePlayer } from "@videojs/react";
-import { type AnyPlayerStore, getGestureCoordinator, resolveGestureAction, resolveHotkeyAction } from "@videojs/core/dom";
+import { type AnyPlayerStore, getGestureCoordinator, resolveGestureAction } from "@videojs/core/dom";
 import { bindPlaybackShortcuts } from "@/lib/playback-shortcuts";
 import { bindControlsHover } from "@/lib/controls-hover";
 import { DriveTapRecognizer } from "@/lib/playback-tap-gestures";
@@ -62,15 +62,12 @@ export function DriveVideoSkin({
   const previousPlaybackPausedRef = useRef(playback?.paused ?? false);
   const [pausedTouchControlsVisible, setPausedTouchControlsVisible] = useState<boolean | null>(null);
   const pausedTouchControlsVisibleRef = useRef<boolean | null>(null);
-  const [pointerOutsidePane, setPointerOutsidePane] = useState(false);
   controlsRef.current = controls;
   playbackPausedRef.current = playback?.paused ?? false;
   pausedTouchControlsVisibleRef.current = pausedTouchControlsVisible;
-  // 桌面全屏暂停时沿用 Video.js 的 userActive 空闲计时，而非等待光标离开视频区域。
+  // 桌面暂停也遵循播放时的用户活动与空闲计时，不因播放状态切换强制显隐。
   const visibilityOverride = mobile ? pausedTouchControlsVisible
-    : !playback?.paused ? null
-    : fullscreen ? (controls ? controls.controlsVisible && controls.userActive : null)
-    : pointerOutsidePane ? false : null;
+    : playback?.paused && controls ? controls.controlsVisible && controls.userActive : null;
 
   useEffect(() => {
     if (mobile || !container) return;
@@ -79,11 +76,8 @@ export function DriveVideoSkin({
 
   useEffect(() => {
     if (!container) return;
-    return bindPlaybackShortcuts(document, (action, key, value) => {
-      resolveHotkeyAction(action)?.({ store: player, key, value });
-      restartControlsIdle(container);
-    });
-  }, [container, player]);
+    return bindPlaybackShortcuts(document);
+  }, [container]);
 
   useEffect(() => {
     if (!container) return;
@@ -220,9 +214,7 @@ export function DriveVideoSkin({
       className={`video-skin drive-video-skin${sidePanelOpen ? " drive-video-skin--side-panel-open" : ""} ${className ?? ""}`}
       style={style}
     >
-      <div className="media-player-pane"
-        onPointerEnter={(event) => { if (!mobile && event.pointerType !== "touch") setPointerOutsidePane(false); }}
-        onPointerLeave={(event) => { if (!mobile && event.pointerType !== "touch") setPointerOutsidePane(true); }}>
+      <div className="media-player-pane">
         {children}
         <BufferingIndicator />
         <ErrorDialog />
