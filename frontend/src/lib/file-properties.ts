@@ -54,9 +54,9 @@ export function getFileProperties(entry: FileEntry, accountName: string, isVideo
   rows.push(["修改时间", formatDate(entry.modifiedAt, true)]);
   if (!entry.isDirectory && isVideo) {
     const resolution = metadata && metadata.width > 0 && metadata.height > 0
-      ? `${metadata.width} × ${metadata.height}` : "未获取";
+      ? `${metadata.width} × ${metadata.height}` : "—";
     const frameRate = metadata ? formatFrameRate(metadata.frameRate) : "";
-    rows.push(["分辨率", resolution], ["帧率", frameRate ? `${frameRate} fps` : "未获取"]);
+    rows.push(["分辨率", resolution], ["帧率", frameRate ? `${frameRate} fps` : "—"]);
   }
   return rows;
 }

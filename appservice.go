@@ -337,6 +337,25 @@ func (s *AppService) TestWebDAVAccount(ctx context.Context, id string) error {
 	account := s.config.Accounts[index]
 	s.mu.RUnlock()
 
+	return s.testWebDAVConnection(ctx, account)
+}
+
+// TestWebDAVConnection 测试尚未保存的连接信息，不修改账户或当前目录。
+func (s *AppService) TestWebDAVConnection(ctx context.Context, endpoint, username, password string) error {
+	account, err := normalizeWebDAVAccount(WebDAVAccount{
+		ID:       "draft",
+		Name:     "draft",
+		Endpoint: endpoint,
+		Username: username,
+		Password: password,
+	})
+	if err != nil {
+		return err
+	}
+	return s.testWebDAVConnection(ctx, account)
+}
+
+func (s *AppService) testWebDAVConnection(ctx context.Context, account WebDAVAccount) error {
 	result, err := s.fetchWebDAVProperties(ctx, "/", account, "0")
 	if err != nil {
 		return err

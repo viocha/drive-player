@@ -49,6 +49,47 @@ func TestWebDAVConnectionUsesSavedAccountAndSingleRequest(t *testing.T) {
 	}
 }
 
+func TestDraftWebDAVConnectionUsesInputWithoutSaving(t *testing.T) {
+	for _, scenario := range []struct {
+		name, username, password string
+		status                   int
+		wantError                bool
+	}{
+		{"匿名访问", "", "", http.StatusMultiStatus, false},
+		{"凭据访问", "draft-user", "draft-password", http.StatusMultiStatus, false},
+		{"认证失败", "draft-user", "wrong", http.StatusUnauthorized, true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				user, password, ok := r.BasicAuth()
+				if r.Method != "PROPFIND" || r.URL.Path != "/dav/" || r.Header.Get("Depth") != "0" || ok != (scenario.username != "" || scenario.password != "") || user != scenario.username || password != scenario.password {
+					t.Error("连接测试未使用未保存的连接信息")
+				}
+				w.WriteHeader(scenario.status)
+				_, _ = w.Write([]byte(`<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`))
+			}))
+			defer server.Close()
+			configPath := filepath.Join(t.TempDir(), "config.json")
+			service := &AppService{config: diskConfig{ActiveAccountID: "active", Accounts: []WebDAVAccount{{ID: "active", Endpoint: "http://example.com"}}}, configPath: configPath, httpClient: server.Client()}
+			err := service.TestWebDAVConnection(t.Context(), server.URL+"/dav/", scenario.username, scenario.password)
+			if (err != nil) != scenario.wantError {
+				t.Fatalf("测试结果不符：%v", err)
+			}
+			if requests.Load() != 1 || len(service.config.Accounts) != 1 || service.config.ActiveAccountID != "active" || service.config.Accounts[0].Endpoint != "http://example.com" {
+				t.Fatal("测试连接不应修改已保存的账户或切换账户")
+			}
+			if _, err := os.Stat(configPath); !os.IsNotExist(err) {
+				t.Fatal("测试连接不应写入配置")
+			}
+			if err := service.TestWebDAVConnection(t.Context(), "", "", ""); err == nil || requests.Load() != 1 {
+				t.Fatal("空地址不应发起请求")
+			}
+		})
+	}
+}
+
 func newMultiAccountTestService(t *testing.T) *AppService {
 	t.Helper()
 

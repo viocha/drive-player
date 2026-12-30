@@ -1582,6 +1582,36 @@ type WebDAVAccountInput = {
   password: string;
 };
 
+function WebDAVConnectionTestButton({ endpoint, username, password, disabled }: {
+  endpoint: string;
+  username: string;
+  password: string;
+  disabled?: boolean;
+}) {
+  const [testing, setTesting] = useState(false);
+  const canTest = !testing && !disabled && Boolean(endpoint.trim());
+
+  async function testConnection() {
+    if (!canTest) return;
+    setTesting(true);
+    try {
+      await AppService.TestWebDAVConnection(endpoint, username, password);
+      toast.add({ title: "连接正常", type: "success" });
+    } catch (err) {
+      toast.add({ title: "连接失败", description: errorMessage(err), type: "error" });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  return (
+    <Button type="button" variant="outline" className="mr-auto" disabled={!canTest} onClick={() => void testConnection()}>
+      {testing ? <Spinner /> : <Activity />}
+      测试连接
+    </Button>
+  );
+}
+
 function EmptyAccountView({
   onAdd,
   initialError,
@@ -1671,17 +1701,18 @@ function EmptyAccountView({
               />
             </div>
           </CardContent>
-          <CardFooter>
+          <CardFooter className="flex-row justify-end gap-2">
+            <WebDAVConnectionTestButton endpoint={endpoint} username={username} password={password} disabled={submitting} />
             <Button
-              className="w-full"
               type="submit"
               disabled={submitting || !name.trim() || !endpoint.trim()}
             >
-              进入
+              添加
             </Button>
           </CardFooter>
         </form>
       </Card>
+      <Toaster />
     </main>
   );
 }
@@ -1724,15 +1755,15 @@ function WebDAVAccountDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{account ? "编辑 WebDAV" : "添加账户"}</DialogTitle>
+          <DialogTitle>{account ? "编辑账户" : "添加账户"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           {error && (
             <Alert variant="destructive">
               <CircleAlert className="size-4" />
-              <AlertTitle>保存失败</AlertTitle>
+              <AlertTitle>{account ? "保存失败" : "添加失败"}</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
@@ -1791,7 +1822,8 @@ function WebDAVAccountDialog({
               </Button>
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="flex-row justify-end">
+            <WebDAVConnectionTestButton endpoint={endpoint} username={username} password={password} disabled={submitting} />
             <Button type="button" variant="outline" onClick={onClose}>
               取消
             </Button>
@@ -1799,7 +1831,7 @@ function WebDAVAccountDialog({
               type="submit"
               disabled={submitting || !name.trim() || !endpoint.trim()}
             >
-              保存
+              {account ? "保存" : "添加"}
             </Button>
           </DialogFooter>
         </form>

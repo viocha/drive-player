@@ -31,6 +31,6 @@ test("目录不显示文件大小或画质，缺失的文件属性不伪造", ()
   expect(video["大小"]).toBe("—");
   expect(video["MIME 类型"]).toBe("—");
   expect(video["修改时间"]).toBe("—");
-  expect(video["分辨率"]).toBe("未获取");
-  expect(video["帧率"]).toBe("未获取");
+  expect(video["分辨率"]).toBe("—");
+  expect(video["帧率"]).toBe("—");
 });
