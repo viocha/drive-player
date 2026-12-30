@@ -80,7 +80,7 @@ import { cn } from "@/lib/utils";
 import { reconcileDirectoryEntries } from "@/lib/directory-refresh";
 import { normalizeFileSort, sortFileEntries, type FileSort } from "@/lib/file-sort";
 import { DirectoryHeader } from "@/components/directory-header";
-import { loadDirectoryVideoPreviews } from "@/lib/directory-video-previews";
+import { loadDirectoryVideoPreviews, prepareCachedDirectoryPreviews, type CachedVideoPreview } from "@/lib/directory-video-previews";
 import { withCancellableRequest, withTimeout } from "@/lib/abortable-task";
 import { driveVideoFeatures } from "@/lib/video-features";
 import { VIDEO_SEEK_COMPLETE_EVENT, videoSeekControllers } from "@/lib/video-seeking";
@@ -1893,6 +1893,7 @@ function App() {
   const [activeVideo, setActiveVideo] = useState<ActiveVideo | null>(null);
   const [videoDialogOpen, setVideoDialogOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [preparingCachedDirectory, setPreparingCachedDirectory] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -1995,6 +1996,7 @@ function App() {
       .then((nextState) => {
         syncBackendState(nextState);
         if (nextState.activeAccountId) {
+          if (nextState.connected) setLoading(true);
           const session = pointBrowseRefsAtAccount(nextState.activeAccountId);
           setCurrentPath(session.currentPath);
         }
@@ -2117,19 +2119,22 @@ function App() {
     });
   }, [state?.videoMetadataThumbnailOffsetPercent]);
 
-  const startThumbnailLoading = useCallback((sourceEntries: FileEntry[], requestId: number) => {
+  const readDirectoryPreviewCache = useCallback((entries: FileEntry[], signal: AbortSignal) =>
+    prepareCachedDirectoryPreviews(entries.filter(isVideo), signal, async (videos, taskSignal) =>
+      (await withCancellableRequest(taskSignal, () => AppService.GetVideoPreviews(videos))) ?? [],
+    ), []);
+
+  const startThumbnailLoading = useCallback((sourceEntries: FileEntry[], requestId: number, prepared?: CachedVideoPreview[]) => {
     videoMetadataAbortController.current?.abort();
     const controller = new AbortController();
     videoMetadataAbortController.current = controller;
-    const videos = sourceEntries.filter(isVideo);
+    const videos = sourceEntries.filter(entry => isVideo(entry) && (prepared !== undefined || !thumbnailImagesRef.current[entry.path] || !hasCompleteVideoMediaMetadata(videoMetadataByPathRef.current[entry.path])));
 
     const current = () => !controller.signal.aborted && requestId === directoryRequestId.current;
-    void loadDirectoryVideoPreviews(videos, controller.signal, {
-      loadCached: async (entries, signal) => {
-        return (await withCancellableRequest(signal, () => AppService.GetVideoPreviews(entries))) ?? [];
-      },
+    const run = () => void loadDirectoryVideoPreviews(videos, controller.signal, {
+      loadCached: (entries, signal) => prepared !== undefined ? Promise.resolve(prepared) : readDirectoryPreviewCache(entries, signal),
       onCached: (previews) => {
-        if (!current()) return;
+        if (!current() || prepared !== undefined) return;
         const metadata: Record<string, VideoMediaMetadata> = {};
         const covers: Record<string, string> = {};
         for (const preview of previews) {
@@ -2161,7 +2166,10 @@ function App() {
         if (current()) setThumbnailImages((value) => ({ ...value, [entry.path]: cover }));
       },
     }).catch(() => { /* 缓存读取失败不影响目录浏览，切换目录会重新读取。 */ });
-  }, [generateAndCacheVideoMetadata, generateAndCacheVideoCover, isMobile]);
+    // 首次列表提交之后再读取可见项位置，避免使用前一目录的 DOM 对后台任务排序。
+    if (prepared !== undefined) requestAnimationFrame(() => { if (current()) requestAnimationFrame(() => { if (current()) run(); }); });
+    else run();
+  }, [generateAndCacheVideoMetadata, generateAndCacheVideoCover, readDirectoryPreviewCache]);
 
   const refreshVideoMetadata = useCallback(async (entry: FileEntry) => {
     if (!isVideo(entry) || refreshingVideoMetadataPaths.has(entry.path)) return;
@@ -2213,12 +2221,12 @@ function App() {
     }
   }, [generateAndCacheVideoCover, refreshingVideoCoverPaths]);
 
-  const loadDirectory = useCallback(async (targetPath: string, forceRefresh = false) => {
+  const loadDirectory = useCallback(async (targetPath: string, forceRefresh = false, restoredSession?: AccountBrowseSession) => {
     const normalized = normalizePath(targetPath);
     const refreshingSameDirectory = forceRefresh && normalized === currentPathRef.current;
     const requestId = ++directoryRequestId.current;
     const viewport = directoryScrollViewportRef.current;
-    if (viewport) {
+    if (viewport && !restoredSession) {
       rememberDirectoryScrollPosition(currentPathRef.current, viewport.scrollTop);
     }
     directoryRequest.current?.cancel("directory changed");
@@ -2227,79 +2235,86 @@ function App() {
     videoMetadataAbortController.current?.abort();
     const controller = new AbortController();
     directoryAbortController.current = controller;
+    const current = () => requestId === directoryRequestId.current && !controller.signal.aborted;
     setError("");
 
-    if (!forceRefresh) {
-      const cached = getCachedDirectory(normalized);
-      if (cached !== null) {
-        const visibleEntries = cached.filter((entry) => entry.isDirectory || isVideo(entry));
-        currentPathRef.current = normalized;
-        rememberActiveBrowsePath(normalized);
-        pendingDirectoryScrollRestore.current = {
-          path: normalized,
-          scrollTop: getDirectoryScrollPosition(normalized),
-        };
-        setCurrentPath(normalized);
+    const cached = forceRefresh ? null : getCachedDirectory(normalized);
+    // 当前目录刷新继续保留原列表；进入新目录则等文件和缓存一起准备完成。
+    const previousEntries = refreshingSameDirectory ? entriesRef.current : cached !== null ? restoredSession?.entries ?? [] : [];
+    const previousCovers = refreshingSameDirectory ? thumbnailImagesRef.current : cached !== null ? restoredSession?.thumbnailImages ?? {} : {};
+    const previousMetadata = refreshingSameDirectory ? videoMetadataByPathRef.current : cached !== null ? restoredSession?.videoMetadataByPath ?? {} : {};
+    // 只有实际请求目录才显示加载提示。命中本地目录缓存时保留当前视图，准备好后整体切换。
+    setLoading(cached === null);
+    setPreparingCachedDirectory(cached !== null);
+    if (cached === null || restoredSession) {
+      currentPathRef.current = normalized;
+      setCurrentPath(normalized);
+      if (!refreshingSameDirectory) {
+        setEntries([]);
         setThumbnailImages({});
         setVideoMetadataByPath({});
-        setEntries(visibleEntries);
-        setLoading(false);
-        startThumbnailLoading(visibleEntries, requestId);
-        return;
       }
     }
-
-    if (requestId !== directoryRequestId.current || controller.signal.aborted) return;
-    currentPathRef.current = normalized;
-    setCurrentPath(normalized);
-    if (!refreshingSameDirectory) {
-      setEntries([]);
-      setThumbnailImages({});
-      setVideoMetadataByPath({});
-    }
-    setLoading(true);
-    const request = AppService.ListDirectory(normalized);
-    directoryRequest.current = request;
     try {
-      const result = (await request) ?? [];
-      if (requestId !== directoryRequestId.current || controller.signal.aborted) return;
-
-      cacheDirectory(normalized, result);
-      rememberActiveBrowsePath(normalized);
-      const visibleEntries = result.filter((entry) => entry.isDirectory || isVideo(entry));
-      let mediaEntries = visibleEntries;
-      if (refreshingSameDirectory) {
-        const updated = reconcileDirectoryEntries(entriesRef.current, visibleEntries);
-        const retainedPaths = new Set(visibleEntries.filter((entry) => !updated.changedMediaPaths.has(entry.path)).map((entry) => entry.path));
-        const keepMedia = <T,>(current: Record<string, T>) => {
-          const retained = Object.entries(current).filter(([path]) => retainedPaths.has(path));
-          return retained.length === Object.keys(current).length ? current : Object.fromEntries(retained);
-        };
-        setEntries(updated.entries);
-        setThumbnailImages(keepMedia);
-        setVideoMetadataByPath(keepMedia);
-        mediaEntries = visibleEntries.filter((entry) => updated.changedMediaPaths.has(entry.path)
-          || !thumbnailImagesRef.current[entry.path]
-          || !hasCompleteVideoMediaMetadata(videoMetadataByPathRef.current[entry.path]));
-      } else {
-        pendingDirectoryScrollRestore.current = {
-          path: normalized,
-          scrollTop: getDirectoryScrollPosition(normalized),
-        };
-        setEntries(visibleEntries);
+      let result = cached;
+      if (result === null) {
+        const request = AppService.ListDirectory(normalized);
+        directoryRequest.current = request;
+        result = (await request) ?? [];
+        if (!current()) return;
+        cacheDirectory(normalized, result);
       }
+      if (!current()) return;
+      const incoming = result.filter((entry) => entry.isDirectory || isVideo(entry));
+      const updated = reconcileDirectoryEntries(previousEntries, incoming);
+      const retainedPaths = new Set(incoming.filter(entry => !updated.changedMediaPaths.has(entry.path)).map(entry => entry.path));
+      const keepMedia = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([path]) => retainedPaths.has(path)));
+      const covers = keepMedia(previousCovers);
+      const metadata = keepMedia(previousMetadata);
+      const mediaEntries = incoming.filter(entry => isVideo(entry) && (!covers[entry.path] || !hasCompleteVideoMediaMetadata(metadata[entry.path])));
+      const cachedPreviews = await readDirectoryPreviewCache(mediaEntries, controller.signal);
+      if (!current()) return;
+
+      // 先合并已存在的内存数据与本地缓存，再一次性提交列表和媒体信息。
+      for (const preview of cachedPreviews) {
+        if (preview.cover) covers[preview.path] = preview.cover;
+        if (preview.metadata.found) metadata[preview.path] = preview.metadata;
+      }
+      const prepared: CachedVideoPreview[] = mediaEntries.map(entry => ({
+        path: entry.path,
+        cover: covers[entry.path] ?? "",
+        metadata: metadata[entry.path] && hasCompleteVideoMediaMetadata(metadata[entry.path])
+          ? { ...metadata[entry.path], found: true }
+          : { width: 0, height: 0, frameRate: 0, found: false },
+      }));
+      if (!refreshingSameDirectory) {
+        pendingDirectoryScrollRestore.current = { path: normalized, scrollTop: getDirectoryScrollPosition(normalized) };
+      }
+      if (restoredSession) {
+        restoredSession.entries = updated.entries;
+        restoredSession.thumbnailImages = covers;
+        restoredSession.videoMetadataByPath = metadata;
+      }
+      currentPathRef.current = normalized;
+      rememberActiveBrowsePath(normalized);
+      setCurrentPath(normalized);
+      setThumbnailImages(covers);
+      setVideoMetadataByPath(metadata);
+      setEntries(updated.entries);
       setLoading(false);
-      startThumbnailLoading(mediaEntries, requestId);
+      setPreparingCachedDirectory(false);
+      startThumbnailLoading(mediaEntries, requestId, prepared);
     } catch (err) {
-      if (requestId !== directoryRequestId.current || controller.signal.aborted) return;
+      if (!current()) return;
       setError(errorMessage(err));
     } finally {
       if (requestId === directoryRequestId.current) {
         directoryRequest.current = null;
         setLoading(false);
+        setPreparingCachedDirectory(false);
       }
     }
-  }, [cacheDirectory, getCachedDirectory, getDirectoryScrollPosition, rememberActiveBrowsePath, rememberDirectoryScrollPosition, startThumbnailLoading]);
+  }, [cacheDirectory, getCachedDirectory, getDirectoryScrollPosition, readDirectoryPreviewCache, rememberActiveBrowsePath, rememberDirectoryScrollPosition, startThumbnailLoading]);
 
   const syncDirectoryHistoryState = useCallback(() => {
     setCanGoBack(directoryBackHistory.current.length > 0);
@@ -2351,6 +2366,7 @@ function App() {
       setThumbnailImages(covers);
       setVideoMetadataByPath(metadata);
       setLoading(false);
+      setPreparingCachedDirectory(false);
       directoryBackHistory.current = session.backHistory;
       directoryForwardHistory.current = session.forwardHistory;
       syncDirectoryHistoryState();
@@ -2458,36 +2474,11 @@ function App() {
   }, [pointBrowseRefsAtAccount]);
 
   const restoreAccountBrowseSession = useCallback((provider: WebDAVAccountID) => {
-    pointBrowseRefsAtAccount(provider);
-    const session = accountBrowseSessions.current[provider];
-    setCurrentPath(session.currentPath);
+    const session = pointBrowseRefsAtAccount(provider);
     syncDirectoryHistoryState();
-
-    const cached = getCachedDirectory(session.currentPath);
-    if (cached === null) {
-      session.entries = [];
-      session.thumbnailImages = {};
-      session.videoMetadataByPath = {};
-      setEntries([]);
-      setThumbnailImages({});
-      setVideoMetadataByPath({});
-      void loadDirectory(session.currentPath);
-      return;
-    }
-
-    const visibleEntries = cached.filter((entry) => entry.isDirectory || isVideo(entry));
-    session.entries = visibleEntries.slice();
-    setEntries(visibleEntries);
-    setThumbnailImages({ ...session.thumbnailImages });
-    setVideoMetadataByPath({ ...session.videoMetadataByPath });
-    pendingDirectoryScrollRestore.current = {
-      path: session.currentPath,
-      scrollTop: getDirectoryScrollPosition(session.currentPath),
-    };
-    setLoading(false);
-    const requestId = ++directoryRequestId.current;
-    startThumbnailLoading(visibleEntries, requestId);
-  }, [getCachedDirectory, getDirectoryScrollPosition, loadDirectory, pointBrowseRefsAtAccount, startThumbnailLoading, syncDirectoryHistoryState]);
+    // 与目录导航共用同一批量准备流程，不先渲染缺少媒体缓存的账户列表。
+    void loadDirectory(session.currentPath, false, session);
+  }, [loadDirectory, pointBrowseRefsAtAccount, syncDirectoryHistoryState]);
 
   useEffect(() => {
     const handleHistoryMouseButton = (event: MouseEvent) => {
@@ -2545,6 +2536,7 @@ function App() {
     directoryRequest.current?.cancel(reason);
     directoryAbortController.current?.abort();
     videoMetadataAbortController.current?.abort();
+    setPreparingCachedDirectory(false);
   }, []);
 
   const addWebDAVAccount = async (input: WebDAVAccountInput) => {
@@ -3278,7 +3270,7 @@ function App() {
                   </Table>
                 </ScrollArea>
                 </VideoCoverPreview>
-                {visibleEntries.length === 0 && (
+                {visibleEntries.length === 0 && !preparingCachedDirectory && (
                   <div className={cn(
                     "absolute inset-x-0 bottom-0 flex items-center justify-center text-muted-foreground",
                     isMobile ? "top-0" : "top-10",

@@ -9,6 +9,57 @@ export type CachedVideoPreview = {
   cover: string;
 };
 
+// 缓存封面是本地 HTTP URL，先读取实际图像数据并解码，首次展示时不再等待 HTTP 请求。
+export async function prepareCachedCover(url: string, signal: AbortSignal): Promise<string> {
+  signal.throwIfAborted();
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error("读取缓存封面失败");
+  const blob = await response.blob();
+  const data = await withAbortSignal(signal, () => new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  }));
+  const image = new Image();
+  image.src = data;
+  await withAbortSignal(signal, () => image.decode());
+  return data;
+}
+
+// 仅准备已缓存的封面和元数据；局部读取失败视为缓存未命中，取消则丢弃整个旧目录。
+export async function prepareCachedDirectoryPreviews<T extends { path: string }>(
+  entries: T[],
+  signal: AbortSignal,
+  read: (entries: T[], signal: AbortSignal) => Promise<CachedVideoPreview[]>,
+  loadCover: (url: string, signal: AbortSignal) => Promise<string> = prepareCachedCover,
+): Promise<CachedVideoPreview[]> {
+  signal.throwIfAborted();
+  if (entries.length === 0) return [];
+  let cached: CachedVideoPreview[];
+  try {
+    cached = await withTimeout(signal, DIRECTORY_PREVIEW_TIMEOUT_MS, task => read(entries, task));
+  } catch {
+    signal.throwIfAborted();
+    return [];
+  }
+  const results = cached.map(item => ({ ...item, cover: "" }));
+  let next = 0;
+  const worker = async () => {
+    while (!signal.aborted && next < cached.length) {
+      const index = next++;
+      const cover = cached[index].cover;
+      if (!cover) continue;
+      try {
+        results[index].cover = await withTimeout(signal, DIRECTORY_PREVIEW_TIMEOUT_MS, task => loadCover(cover, task));
+      } catch { /* 缓存文件不可读时，让缺失项在列表展示后重新生成。 */ }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, cached.length) }, worker));
+  signal.throwIfAborted();
+  return results;
+}
+
 // 先恢复整个目录的缓存，再限量补齐缺失视频；网络等待不能阻挡缓存展示。
 export async function loadDirectoryVideoPreviews<T extends { path: string }>(entries: T[], signal: AbortSignal, handlers: {
   loadCached: (entries: T[], signal: AbortSignal) => Promise<CachedVideoPreview[]>;

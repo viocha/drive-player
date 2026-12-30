@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { loadDirectoryVideoPreviews, type CachedVideoPreview } from "../src/lib/directory-video-previews";
+import { loadDirectoryVideoPreviews, prepareCachedDirectoryPreviews, type CachedVideoPreview } from "../src/lib/directory-video-previews";
 
 const metadata = { found: true, width: 1920, height: 1080, frameRate: 24 };
 const entries = Array.from({ length: 5 }, (_, index) => ({ path: `/video-${index + 1}.mp4` }));
@@ -192,4 +192,48 @@ test("封面挂起时中止当前项并继续，目录取消也无需等待底�
   controller.abort();
   await job;
   expect(starts).toBe(1);
+});
+
+
+test("目录准备等待已有封面实际读取，缺失项不触发生成，单项损坏不阻挡列表", async () => {
+  const cached = previews().slice(0, 3);
+  cached[1].cover = "";
+  const pending = Promise.withResolvers<string>();
+  const entered = Promise.withResolvers<void>();
+  let ready = false;
+  const calls: string[] = [];
+  const job = prepareCachedDirectoryPreviews(entries.slice(0, 3), new AbortController().signal,
+    async () => cached,
+    async url => {
+      calls.push(url);
+      if (url === cached[0].cover) { entered.resolve(); return pending.promise; }
+      throw new Error("缓存图片损坏");
+    },
+  ).then(value => { ready = true; return value; });
+  await entered.promise;
+  expect(ready).toBe(false);
+  expect(calls).toEqual([cached[0].cover, cached[2].cover]);
+  pending.resolve("data:image/webp;base64,fixture");
+  expect(await job).toEqual([
+    { ...cached[0], cover: "data:image/webp;base64,fixture" },
+    cached[1],
+    { ...cached[2], cover: "" },
+  ]);
+});
+
+test("缓存读取失败仍可提交目录，取消时不会提交迟到的缓存", async () => {
+  const signal = new AbortController().signal;
+  expect(await prepareCachedDirectoryPreviews(entries, signal, async () => { throw Error("缓存读取失败"); })).toEqual([]);
+  expect(await prepareCachedDirectoryPreviews([], signal, async () => { throw Error("不应调用"); })).toEqual([]);
+  const controller = new AbortController();
+  const entered = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<string>();
+  const job = prepareCachedDirectoryPreviews(entries.slice(0, 1), controller.signal, async () => previews().slice(0, 1), () => {
+    entered.resolve();
+    return pending.promise;
+  });
+  await entered.promise;
+  controller.abort();
+  await expect(job).rejects.toThrow();
+  pending.resolve("过期封面");
 });
