@@ -18,6 +18,7 @@ import { cn, resolveClassName } from '@/lib/resolve-class-name';
 
 export interface TimeSliderProps extends Omit<TimeSliderPrimitive.RootProps, 'children' | 'onProgress'> {
   previewOverflow?: SliderPreviewOverflow | undefined;
+  showPreview?: boolean;
   /** Draws the thumbnail preview image in place of the one the skin renders. */
   renderThumbnail?: SliderPrimitive.Thumbnail.ImageProps['render'];
   onProgress?: (progress: { position: number; duration: number; dragging: boolean }) => void;
@@ -31,6 +32,7 @@ function ProgressSync({ position, duration, dragging, onProgress }: { position: 
 export function TimeSlider({
   className,
   previewOverflow = 'visible',
+  showPreview = true,
   renderThumbnail,
   onProgress,
   ...props
@@ -69,19 +71,21 @@ export function TimeSlider({
         )}
       ></TimeSliderPrimitive.Chapters>
       <TimeSliderPrimitive.Thumb render={<SliderThumb />} className={'media-time-slider-thumb'} />
-      <TimeSliderPrimitive.Preview className={'media-slider-preview'} overflow={previewOverflow}>
-        <SliderPrimitive.Thumbnail.Root
-          className={cn('media-slider-preview-content', 'media-popup-surface', 'media-slider-thumbnail')}
-        >
-          <SliderPrimitive.Thumbnail.Image render={renderThumbnail} className={'media-slider-thumbnail-image'} />
+      {showPreview && (
+        <TimeSliderPrimitive.Preview className={'media-slider-preview'} overflow={previewOverflow}>
+          <SliderPrimitive.Thumbnail.Root
+            className={cn('media-slider-preview-content', 'media-popup-surface', 'media-slider-thumbnail')}
+          >
+            <SliderPrimitive.Thumbnail.Image render={renderThumbnail} className={'media-slider-thumbnail-image'} />
 
-          <SpinnerIconPrimitive className={'media-slider-thumbnail-spinner-icon'} />
-        </SliderPrimitive.Thumbnail.Root>
-        <div className={cn('media-slider-preview-content', 'media-time-slider-preview-content')}>
-          <TimeSliderPrimitive.ChapterTitle className={'media-time-slider-chapter-title'} />
-          <TimeSliderPrimitive.Value className={'media-time-slider-value'} type="pointer" />
-        </div>
-      </TimeSliderPrimitive.Preview>
+            <SpinnerIconPrimitive className={'media-slider-thumbnail-spinner-icon'} />
+          </SliderPrimitive.Thumbnail.Root>
+          <div className={cn('media-slider-preview-content', 'media-time-slider-preview-content')}>
+            <TimeSliderPrimitive.ChapterTitle className={'media-time-slider-chapter-title'} />
+            <TimeSliderPrimitive.Value className={'media-time-slider-value'} type="pointer" />
+          </div>
+        </TimeSliderPrimitive.Preview>
+      )}
     </TimeSliderPrimitive.Root>
   );
 }

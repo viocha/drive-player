@@ -4,17 +4,20 @@ type InitialControlsMedia = Pick<HTMLVideoElement, "currentTime" | "readyState" 
 export function holdControlsUntilPlaybackProgress(
   media: InitialControlsMedia,
   requestLock: () => () => void,
-  showControls: () => void,
+  toggleControls: (visible: boolean) => void,
+  isUserActive: () => boolean,
 ) {
   let release: (() => void) | null = null;
   let baseline = media.currentTime;
   let playing = false;
   const canAdvance = () => !media.paused && !media.seeking && media.readyState >= 2;
   const start = () => {
-    release ??= requestLock();
+    if (!release) {
+      release = requestLock();
+      toggleControls(true);
+    }
     baseline = media.currentTime;
     playing = canAdvance();
-    showControls();
   };
   const suspend = () => {
     if (!release) return;
@@ -35,7 +38,10 @@ export function holdControlsUntilPlaybackProgress(
     if (media.currentTime <= baseline) return;
     const unlock = release;
     release = null;
+    // Video.js 释放最后一个控件锁时会主动激活控件；保留释放前的用户活动状态。
+    const wasActive = isUserActive();
     unlock();
+    if (!wasActive) toggleControls(false);
   };
   const events = [
     ["emptied", start], ["loadstart", start],

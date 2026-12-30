@@ -61,7 +61,7 @@ export function DefaultVideoControls({ renderThumbnail, nativeFullscreen, sidePa
 
             <Controls.Group className={'video-time-slider-group'}>
               <Time.Value className={cn('media-time-value', 'video-time-value')} type="current" />
-              <TimeSlider renderThumbnail={renderThumbnail} onProgress={onTimeSliderProgress} />
+              <TimeSlider renderThumbnail={renderThumbnail} onProgress={onTimeSliderProgress} showPreview={!mobile} />
               <Time.Value className={cn('media-time-value', 'video-time-value')} type={showRemainingTime ? 'remaining' : 'duration'} />
             </Controls.Group>
 

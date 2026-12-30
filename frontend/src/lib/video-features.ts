@@ -81,7 +81,8 @@ const initialControlsFeature: typeof controlsFeature = {
     const cleanup = holdControlsUntilPlaybackProgress(
       media,
       () => context.get().requestControlsLock(),
-      () => context.get().toggleControls(true),
+      (visible) => context.get().toggleControls(visible),
+      () => context.get().userActive,
     );
     context.signal.addEventListener("abort", cleanup, { once: true });
   },
